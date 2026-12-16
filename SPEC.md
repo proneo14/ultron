@@ -140,10 +140,10 @@ or a live Ollama are `#[ignore]` and run only by hand or with
 - [ ] **M12 End to end (dry-run).** `ultron-app --dry-run --text "open notepad and type
       hello"` runs the whole pipeline (instant commands or planner, safety, executor in
       dry-run mode) and prints the plan. Integration test using the mock LLM.
-- [ ] **M13 End to end (live, manual).** Documented manual test script in
+- [ ] **M13 End to end (live, manual).** _(assigned: branch `agent/m13-m14-docs`)_ Documented manual test script in
       `docs/manual-tests.md` for the user to run in the morning: mic, hotkey, notepad,
       browser, Spotify. Not run unattended.
-- [ ] **M14 Docs.** README with setup (Rust, Ollama, models), config reference, and
+- [ ] **M14 Docs.** _(assigned: branch `agent/m13-m14-docs`)_ README with setup (Rust, Ollama, models), config reference, and
       known limitations.
 
 ## Out of scope for now
