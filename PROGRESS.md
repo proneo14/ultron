@@ -18,6 +18,14 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M2 UI Automation read: done
+- `ultron-ui::tree`: platform-independent `RawNode` -> `UiTree` pruning: drops offscreen/zero-size nodes, flattens anonymous panes/groups, drops empty text, keeps unnamed interactive controls, breadth-first node cap (default 300), ids `e0..` in reading order, `handle_of(id)` maps back to live elements. Output as compact JSON or token-cheap prompt text (`e3 button "Save" @x,y wxh [flags]`).
+- `ultron-ui::win` (Windows only): `UiReader` over the `uiautomation` 0.26 crate, control-view walk (depth 40, 5000 raw nodes max), foreground window or window by PID, values read only for edit/document/combobox and never for password fields. `Snapshot::element(id)` returns the live `UIElement` for M3.
+- `cargo run -p ultron-ui --example ui-dump [-- --pid N --json --max N]` (read-only).
+- Check: build ok; `cargo test --workspace` 51 passed, 0 failed, 1 ignored; clippy `--all-targets -D warnings` clean. Live test `cargo test -p ultron-ui --test live_notepad -- --ignored` passed: spawned Notepad, read 25 nodes (menus, editor, status bar), Notepad killed afterwards.
+- MSRV raised to 1.85.
+- Next: M3 UI Automation act.
+
 ## 2026-12-15 M1 Core: done
 - `ultron-core`: `Command` enum (open, click, double, type, press, scroll, wait, click_xy, say, done), `Plan`, tolerant `parse_plan` (code fences, prose around JSON, bare array, single command; truncated output is an error; steps after `done` dropped), field validation (element ids `e<n>`, wait <= 10 s, scroll 1..=20, non-empty text/keys).
 - `Config` from `ultron.toml` with defaults for every field, unknown keys rejected, value checks. `ParseError` / `ConfigError` via thiserror.

@@ -96,7 +96,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
       model output (strip code fences, extract first JSON object, reject unknown
       commands). 20+ unit tests including malformed model output. Config loading
       from `ultron.toml` with defaults.
-- [ ] **M2 UI Automation read.** `ultron-ui` dumps the foreground window (or a window by
+- [x] **M2 UI Automation read.** `ultron-ui` dumps the foreground window (or a window by
       PID) to compact JSON: id, role, name, value, enabled, bounds, children; prunes
       invisible and offscreen nodes; caps node count (default 300). Example binary
       `ui-dump` prints it. Unit tests for pruning/serialization run on synthetic trees
