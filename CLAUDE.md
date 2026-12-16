@@ -14,6 +14,8 @@ before doing anything.
    then `git push`. Commit and push at sensible checkpoints inside a milestone
    too (each must build), so there are many versions to go back to. Never
    force-push. Never rewrite history.
+6. Commit messages carry no attribution: no `Co-Authored-By` trailer, no
+   "Generated with Claude" line. The author is the repo owner only.
 
 If a milestone is stuck after two real attempts, mark it blocked in PROGRESS.md
 with the error and what was tried, then move to the next one.
