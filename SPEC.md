@@ -110,7 +110,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
       drag, scroll), app launch by name (Start menu shortcuts plus PATH), window focus.
       Unit tests for chord parsing ("ctrl+shift+s") and coordinate mapping incl. DPI
       scaling. Live tests ignored.
-- [ ] **M5 Safety.** _(assigned: branch `agent/m5-safety`)_ Risk classifier (rules), confirmation requirement, password-field
+- [x] **M5 Safety.** _(merged from `agent/m5-safety`)_ Risk classifier (rules), confirmation requirement, password-field
       block, elevated-window block, kill-switch flag shared across threads. Unit tests
       for each rule, including prompt-injection-like screen text.
 - [ ] **M6 Brain.** _(assigned: branch `agent/m6-m7-brain`)_ Ollama client (reqwest, `/api/chat`, JSON format, images as base64),

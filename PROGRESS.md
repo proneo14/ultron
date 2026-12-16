@@ -18,6 +18,12 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M5 Safety: done (merged from agent/m5-safety, 320b096)
+- `ultron-safety`: `gate::check(&Command, &GateContext) -> Verdict` (Allow / NeedsConfirmation / Block). Blocks: acting on elevated windows, typing or pasting into password/PIN/OTP fields. Confirms: pay/buy/delete/send/post/submit/accept/"Don't save" clicks (whole-word, negations like Undo/Cancel ignored), shift+delete, Delete in Explorer, ctrl+enter, closing windows with unsaved changes, typing card numbers (Luhn) / IBANs (mod-97) / password-like tokens, blind clicks during money/delete/send requests.
+- `injection`: `SCREEN_TEXT_IS_UNTRUSTED` prompt snippet and `detect_injection` for prompt-injection-like screen text. `kill`: `KillSwitch` + `DoublePress`. `log`: JSONL action log with secret redaction. `elevation` (Windows): `is_process_elevated_or_unknown(pid)`.
+- Check after merge on main: build ok; `cargo test --workspace` 96 passed, 0 failed, 3 ignored; clippy clean.
+- Integration notes for M11/M12: pass the focused element as `target` for untargeted `type`/`press`; the app must compute `elevated` per target window. Expected harmless false positives: Accept/Confirm buttons, alt+s, 8+ char mixed tokens.
+
 ## 2026-12-15 M3 UI Automation act: done
 - `ultron-ui::act`: `Snapshot::activate(id)` (Invoke, else Toggle, else SelectionItem, else Expand/Collapse; returns which), `set_value` / `get_value` (Value pattern; refuses password, disabled and read-only fields, re-checks password on the live element), `focus`, `scroll(id, dir, amount)` (Scroll pattern, small steps). No pointer movement or keystrokes. Unsupported controls return `UiError::Unsupported` so the executor can fall back to a real click at `Bounds::center()` (M4).
 - Check: build ok; `cargo test --workspace` 55 passed, 0 failed, 2 ignored; clippy clean. Live tests (`cargo test -p ultron-ui --test live_notepad -- --ignored --test-threads=1`) both passed: set "hello from ultron" in a spawned Notepad and read it back, activated the File menu (Invoked); Notepad killed without saving.
