@@ -89,6 +89,25 @@ impl UiReader {
         Ok(None)
     }
 
+    /// Visible top-level windows: (title, process id, native handle).
+    pub fn top_level_windows(&self) -> Result<Vec<(String, u32, isize)>, UiError> {
+        let root = self.automation.get_root_element().map_err(err)?;
+        let mut out = Vec::new();
+        let mut next = self.walker.get_first_child(&root).ok();
+        while let Some(w) = next {
+            let visible = w.get_bounding_rectangle().map(|r| r.get_width() > 0).unwrap_or(false)
+                && !w.is_offscreen().unwrap_or(true);
+            if visible {
+                if let Ok(h) = w.get_native_window_handle() {
+                    let hwnd: windows::Win32::Foundation::HWND = h.into();
+                    out.push((w.get_name().unwrap_or_default(), w.get_process_id().unwrap_or(0), hwnd.0 as isize));
+                }
+            }
+            next = self.walker.get_next_sibling(&w).ok();
+        }
+        Ok(out)
+    }
+
     /// Snapshot the window owned by `pid`.
     pub fn process(&self, pid: u32, timeout: Duration, max_nodes: usize) -> Result<Snapshot, UiError> {
         let w = self.window_of_process(pid, timeout)?;

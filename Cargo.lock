@@ -1601,6 +1601,9 @@ name = "ultron-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "serde_json",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "ultron-brain",
@@ -1610,6 +1613,7 @@ dependencies = [
  "ultron-safety",
  "ultron-stt",
  "ultron-ui",
+ "windows",
 ]
 
 [[package]]
