@@ -8,3 +8,16 @@ rust-version.workspace = true
 
 [dependencies]
 ultron-core.workspace = true
+ultron-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+async-trait = "0.1"
+base64 = "0.22"
+reqwest = { version = "0.12", features = ["json"] }
+tokio = { version = "1", features = ["time", "macros", "rt"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["time", "macros", "rt", "rt-multi-thread"] }
+wiremock = "0.6"
