@@ -258,7 +258,7 @@ lists every key with its default.
 | `llm.planner_model` | `"gemma4:12b"` | Model that writes plans. Use the tag from `ollama list`. Should be a vision model (screenshots are sent for windows with fewer than 8 UI elements). |
 | `llm.decider_model` | `"gemma4:e4b"` | **Not used yet**; reserved for a small "which element?" model. Tag unverified. |
 | `llm.keep_alive` | `"-1"` | Ollama `keep_alive`. `-1` keeps the model loaded; a number is seconds; a duration like `"5m"` is passed through. |
-| `llm.num_ctx` | `8192` | Context window in tokens. At least 1024. |
+| `llm.num_ctx` | `16384` | Context window in tokens. At least 1024. The screen description is trimmed to fit. Busy windows (a browser with many tabs) need about 16k; 8k runs out. |
 | `llm.temperature` | `0.0` | 0.0 to 2.0. |
 | `llm.timeout_secs` | `60` | Timeout for one Ollama request. |
 | `limits.max_steps` | `15` | Most planner rounds per request, 1 to 100. |

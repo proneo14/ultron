@@ -62,7 +62,7 @@ impl Default for LlmConfig {
             planner_model: "gemma4:12b".into(),
             decider_model: "gemma4:e4b".into(),
             keep_alive: "-1".into(),
-            num_ctx: 8192,
+            num_ctx: 16384,
             temperature: 0.0,
             timeout_secs: 60,
         }
@@ -189,7 +189,7 @@ mod tests {
     fn partial_file_keeps_other_defaults() {
         let cfg = Config::from_toml("[llm]\nplanner_model = \"gemma4:12b\"\n", "test").expect("parse");
         assert_eq!(cfg.llm.planner_model, "gemma4:12b");
-        assert_eq!(cfg.llm.num_ctx, 8192);
+        assert_eq!(cfg.llm.num_ctx, 16384);
         assert_eq!(cfg.limits, LimitsConfig::default());
     }
 

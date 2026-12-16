@@ -310,7 +310,12 @@ fn close(t: &[&str]) -> Option<InstantAction> {
     if any_of(rest, THIS_WINDOW) {
         return Some(InstantAction::Close { app: None });
     }
-    app_name(rest).map(|a| InstantAction::Close { app: Some(a) })
+    // "close the gmail tab" -> "gmail" (closing a tab is handled by close_keys)
+    let rest: Vec<&str> = match rest.split_last() {
+        Some((last, head)) if matches!(*last, "tab" | "page") && !head.is_empty() => head.to_vec(),
+        _ => rest.to_vec(),
+    };
+    app_name(&rest).map(|a| InstantAction::Close { app: Some(a) })
 }
 
 fn switch_to(t: &[&str]) -> Option<InstantAction> {

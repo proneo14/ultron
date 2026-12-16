@@ -86,6 +86,7 @@ impl Pipeline {
                 tracing::warn!("observe before instant command: {e}");
             }
         }
+        let mut focused: Option<(String, String)> = None; // (spoken app, process name)
         for step in steps {
             if self.kill.is_triggered() {
                 lines.push("stopped".into());
@@ -97,7 +98,11 @@ impl Pipeline {
                     Ok(s) => {
                         // The foreground window changed; re-read it for the presses that follow.
                         std::thread::sleep(std::time::Duration::from_millis(150));
-                        let _ = self.worker.observe().await;
+                        let process = match self.worker.observe().await {
+                            Ok(ctx) => ctx.process_name.unwrap_or_default(),
+                            Err(_) => String::new(),
+                        };
+                        focused = Some((app.clone(), process));
                         s
                     }
                     Err(e) => {
@@ -105,15 +110,22 @@ impl Pipeline {
                         break;
                     }
                 },
-                Step::Press(keys) => match self.worker.execute(request, &Command::Press { keys: keys.clone() }).await {
-                    StepOutcome::Ok(note) if note.starts_with("dry run") => format!("would press {keys}"),
-                    StepOutcome::Ok(_) => format!("pressed {keys}"),
-                    StepOutcome::Failed(e) => format!("{keys} failed: {e}"),
-                    StepOutcome::Refused(e) => {
-                        lines.push(format!("{keys} refused: {e}"));
-                        break;
+                Step::Press(keys) => {
+                    // "close gmail" matched a browser by its active tab: close the tab only.
+                    let keys = match (&focused, keys.as_str()) {
+                        (Some((app, process)), "alt+f4") => crate::instant::close_keys(app, process).to_owned(),
+                        _ => keys.clone(),
+                    };
+                    match self.worker.execute(request, &Command::Press { keys: keys.clone() }).await {
+                        StepOutcome::Ok(note) if note.starts_with("dry run") => format!("would press {keys}"),
+                        StepOutcome::Ok(_) => format!("pressed {keys}"),
+                        StepOutcome::Failed(e) => format!("{keys} failed: {e}"),
+                        StepOutcome::Refused(e) => {
+                            lines.push(format!("{keys} refused: {e}"));
+                            break;
+                        }
                     }
-                },
+                }
                 Step::Kill => {
                     self.kill.trigger();
                     "stopped".into()

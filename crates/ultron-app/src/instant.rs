@@ -28,6 +28,29 @@ fn volume_presses(points: u32) -> u32 {
     points.min(100).div_ceil(VOLUME_STEP).max(1)
 }
 
+/// Browser executables (lower-case, without `.exe`).
+const BROWSERS: &[&str] = &["msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "arc", "iexplore"];
+
+/// Spoken names of those browsers.
+const BROWSER_NAMES: &[&str] = &[
+    "edge", "microsoft edge", "chrome", "google chrome", "firefox", "mozilla firefox", "brave", "opera", "vivaldi",
+    "arc", "browser", "web browser", "internet explorer",
+];
+
+/// Keys that close `spoken` once its window is in front. If the window is a
+/// browser that matched by its title (the active tab: "close gmail"), close
+/// only that tab with Ctrl+W, never the whole browser with all its tabs.
+pub fn close_keys(spoken: &str, process_name: &str) -> &'static str {
+    let exe = process_name.trim().to_lowercase();
+    let exe = exe.strip_suffix(".exe").unwrap_or(&exe);
+    let spoken = spoken.trim().to_lowercase();
+    if BROWSERS.contains(&exe) && !BROWSER_NAMES.contains(&spoken.as_str()) && spoken != exe {
+        "ctrl+w"
+    } else {
+        "alt+f4"
+    }
+}
+
 /// Expand an instant action into steps.
 pub fn steps(action: &InstantAction) -> Vec<Step> {
     let focus_then = |app: &Option<String>, key: &str| {
@@ -138,4 +161,16 @@ mod tests {
     fn kill() {
         assert_eq!(steps(&InstantAction::Kill), vec![Step::Kill]);
     }
+
+    #[test]
+    fn closing_a_site_closes_only_its_tab() {
+        assert_eq!(close_keys("gmail", "msedge.exe"), "ctrl+w");
+        assert_eq!(close_keys("YouTube", "chrome"), "ctrl+w");
+        assert_eq!(close_keys("edge", "msedge.exe"), "alt+f4");
+        assert_eq!(close_keys("chrome", "chrome.exe"), "alt+f4");
+        assert_eq!(close_keys("browser", "firefox.exe"), "alt+f4");
+        assert_eq!(close_keys("notepad", "notepad.exe"), "alt+f4");
+        assert_eq!(close_keys("spotify", "Spotify.exe"), "alt+f4");
+    }
+
 }

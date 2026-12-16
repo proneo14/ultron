@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(body["stream"], false);
         assert_eq!(body["format"], "json");
         assert_eq!(body["keep_alive"], -1);
-        assert_eq!(body["options"]["num_ctx"], 8192);
+        assert_eq!(body["options"]["num_ctx"], 16384);
         assert_eq!(body["options"]["temperature"], 0.0);
         assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body["messages"][1]["content"], "u");

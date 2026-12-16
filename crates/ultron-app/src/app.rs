@@ -92,7 +92,7 @@ pub fn build_pipeline(cfg: &Config, dry_run: bool, io: Arc<dyn UserIo>, kill: Ki
         Err("Ultron only drives Windows desktops".into())
     };
     let worker = Worker::spawn(make, opts, io.clone(), kill.clone()).context("starting desktop worker")?;
-    let planner = Planner::new(Arc::new(OllamaProvider::planner(&cfg.llm)?));
+    let planner = Planner::new(Arc::new(OllamaProvider::planner(&cfg.llm)?)).with_context_tokens(cfg.llm.num_ctx);
     Ok(Pipeline { worker, planner, io, kill, max_steps: cfg.limits.max_steps })
 }
 

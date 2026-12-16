@@ -18,6 +18,12 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 Busy browser windows; "close gmail" no longer closes the browser
+- Owner report: after "open gmail" worked, "close gmail but leave my other tabs open" failed with Ollama HTTP 400 "prompt is longer than the context length". Edge with ~40 tabs plus the Gmail list exceeded num_ctx 8192 (probed: Ollama honours num_ctx up to 32k on this machine).
+- Default `llm.num_ctx` 8192 -> 16384. The planner now sizes the screen description to the context (`tree_budget`, ~2.5 chars/token after a 3.5k-token reserve) and, if Ollama still says the prompt is too long, halves it and retries (test `too_long_prompt_is_retried_with_a_smaller_screen`). Element names are clipped to 100 chars in the prompt.
+- Found while reading the instant path: "close gmail" focused Edge by its title and pressed Alt+F4, which would close the whole browser. Now, when the focused window is a browser and the spoken name isn't the browser itself, instant close presses Ctrl+W (that tab only). "close the gmail tab" parses as close gmail. e2e test `closing_a_site_in_a_browser_closes_only_its_tab`.
+- Check: tests 308 passed, 0 failed, 8 ignored; clippy clean.
+
 ## 2026-12-15 Fixes from the first live use
 - Owner's first live run worked: open/close Spotify, voice dictation into the Claude prompt box.
 - **Snipping Tool broken while Ultron ran** (confirmed: worked when hotkeys were paused). Cause: always-on low-level keyboard/mouse hooks. Push-to-talk is now a registered hotkey (RegisterHotKey Ctrl+Space, release detected by polling key state every 30 ms); the hooks are installed only while Ctrl+Space is held (to swallow Space auto-repeat) or a request runs (Esc / key / click stops it). Idle Ultron watches no input. Esc Esc double press replaced by a single Esc during a run; `HotkeyState` replaced by a pure `hotkeys::action()`.

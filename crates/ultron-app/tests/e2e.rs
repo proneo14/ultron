@@ -67,12 +67,21 @@ mod tempdir {
 }
 
 fn harness(tag: &str, replies: Vec<String>, dry_run: bool, confirm: bool, failing: Vec<String>) -> Harness {
+    let info = WindowInfo { title: "Untitled - Notepad".into(), process_name: "notepad.exe".into(), elevated: false };
+    harness_in(tag, replies, dry_run, confirm, failing, info)
+}
+
+fn harness_in(
+    tag: &str,
+    replies: Vec<String>,
+    dry_run: bool,
+    confirm: bool,
+    failing: Vec<String>,
+    info: WindowInfo,
+) -> Harness {
     let dir = tempdir::Dir::new(tag);
     let log_path = dir.0.join("actions.jsonl");
-    let mut fake = FakeDesktop::new(
-        notepad_tree(),
-        WindowInfo { title: "Untitled - Notepad".into(), process_name: "notepad.exe".into(), elevated: false },
-    );
+    let mut fake = FakeDesktop::new(notepad_tree(), info);
     fake.failing = failing;
     let done = fake.done.clone();
     let io = Arc::new(RecordingIo::new(confirm));
@@ -218,6 +227,23 @@ fn instant_commands_skip_the_model() {
     let out = run(&h, "volume up");
     assert_eq!(out.summary(), "pressed volumeup x5");
     assert!(h.provider.calls().is_empty());
+}
+
+#[test]
+fn closing_a_site_in_a_browser_closes_only_its_tab() {
+    let info = WindowInfo {
+        title: "Inbox (1,980) - Gmail - Microsoft Edge".into(),
+        process_name: "msedge.exe".into(),
+        elevated: false,
+    };
+    let h = harness_in("close-tab", vec![], false, true, vec![], info);
+    let out = run(&h, "close the gmail tab");
+    assert_eq!(out, Outcome::Instant(vec!["focused gmail".into(), "pressed ctrl+w".into()]));
+    assert!(done(&h).iter().all(|d| !d.contains("alt+f4")), "{:?}", done(&h));
+    assert!(h.provider.calls().is_empty());
+
+    let out = run(&h, "close edge");
+    assert_eq!(out.summary(), "focused edge; pressed alt+f4");
 }
 
 #[test]

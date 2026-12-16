@@ -65,7 +65,7 @@ async fn valid_plan() {
 
     let body = &bodies(&server).await[0];
     assert_eq!(body["keep_alive"], -1);
-    assert_eq!(body["options"]["num_ctx"], 8192);
+    assert_eq!(body["options"]["num_ctx"], 16384);
     assert_eq!(body["messages"][0]["role"], "system");
     let user = body["messages"][1]["content"].as_str().expect("content");
     assert!(user.contains("type hello"));

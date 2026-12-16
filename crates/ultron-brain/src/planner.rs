@@ -59,11 +59,36 @@ pub struct Planner {
     provider: Arc<dyn LlmProvider>,
     retries: u32,
     cancel: CancelFlag,
+    /// Most characters of screen description to send (fits the model's context).
+    max_tree_chars: usize,
+}
+
+/// Characters of screen description that fit in a `num_ctx`-token window,
+/// leaving room for the instructions, history, a screenshot and the reply.
+/// UI tree text runs about 3 characters per token; 2.5 keeps a margin.
+pub fn tree_budget(num_ctx: u32) -> usize {
+    let tokens = (num_ctx as usize).saturating_sub(3_500);
+    (tokens * 5 / 2).clamp(2_000, crate::prompt::MAX_TREE_CHARS * 4)
+}
+
+fn context_too_long(e: &BrainError) -> bool {
+    matches!(e, BrainError::Server { status: 400, message } if message.contains("context length"))
 }
 
 impl Planner {
     pub fn new(provider: Arc<dyn LlmProvider>) -> Self {
-        Self { provider, retries: DEFAULT_RETRIES, cancel: Arc::new(AtomicBool::new(false)) }
+        Self {
+            provider,
+            retries: DEFAULT_RETRIES,
+            cancel: Arc::new(AtomicBool::new(false)),
+            max_tree_chars: crate::prompt::MAX_TREE_CHARS,
+        }
+    }
+
+    /// Size the screen description for a model context of `num_ctx` tokens.
+    pub fn with_context_tokens(mut self, num_ctx: u32) -> Self {
+        self.max_tree_chars = tree_budget(num_ctx);
+        self
     }
 
     /// How many times to re-ask after a reply that doesn't parse or validate.
@@ -94,7 +119,34 @@ impl Planner {
         ctx: &PlanContext,
         history: &[HistoryEntry],
     ) -> Result<Plan, BrainError> {
-        let mut messages = build_messages(request, ctx, history);
+        let mut budget = self.max_tree_chars;
+        loop {
+            match self.next_plan_within(request, ctx, history, budget).await {
+                // The screen didn't fit after all: halve it and try again.
+                Err(e) if context_too_long(&e) && budget > 2_000 => {
+                    budget /= 2;
+                    tracing::warn!(budget, "screen description too long for the model; shrinking it");
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn next_plan_within(
+        &self,
+        request: &str,
+        ctx: &PlanContext,
+        history: &[HistoryEntry],
+        budget: usize,
+    ) -> Result<Plan, BrainError> {
+        let shown;
+        let ctx_for_prompt = if ctx.tree_text.chars().count() > budget {
+            shown = PlanContext { tree_text: crate::prompt::truncate(&ctx.tree_text, budget), ..ctx.clone() };
+            &shown
+        } else {
+            ctx
+        };
+        let mut messages = build_messages(request, ctx_for_prompt, history);
         let images: Vec<Image> = ctx.screenshot.iter().cloned().collect();
         let attempts = self.retries + 1;
         let mut last = String::new();
@@ -469,4 +521,48 @@ mod tests {
         let c = PlanContext::default();
         assert!(validate_plan(r#"[{"cmd":"click","target":"e42"}]"#, &c).is_ok());
     }
+
+    #[test]
+    fn tree_budget_scales_with_context() {
+        assert!(tree_budget(8192) < tree_budget(16384));
+        assert_eq!(tree_budget(1024), 2_000);
+        assert!(tree_budget(16384) > 30_000);
+    }
+
+    struct TooLongOnce {
+        calls: std::sync::Mutex<Vec<usize>>,
+    }
+
+    #[async_trait]
+    impl LlmProvider for TooLongOnce {
+        fn name(&self) -> String {
+            "too-long-once".into()
+        }
+        async fn chat(&self, m: &[Message], _: &[Image], _: bool) -> Result<String, BrainError> {
+            let len = m.iter().map(|x| x.content.len()).sum::<usize>();
+            let mut calls = self.calls.lock().expect("lock");
+            calls.push(len);
+            if calls.len() == 1 {
+                return Err(BrainError::Server {
+                    status: 400,
+                    message: "the prompt is longer than the context length currently available".into(),
+                });
+            }
+            Ok(r#"{"steps":[{"cmd":"done"}]}"#.into())
+        }
+    }
+
+    #[tokio::test]
+    async fn too_long_prompt_is_retried_with_a_smaller_screen() {
+        let provider = Arc::new(TooLongOnce { calls: Default::default() });
+        let pl = Planner::new(provider.clone()).with_context_tokens(16384);
+        let big = PlanContext { tree_text: "e1 button \"x\"\n".repeat(5_000), ..ctx() };
+        let plan = pl.next_plan("x", &big, &[]).await.expect("plan");
+        assert_eq!(plan.steps, vec![Command::Done]);
+        let calls = provider.calls.lock().expect("lock");
+        assert_eq!(calls.len(), 2);
+        assert!(calls[1] < calls[0], "second prompt must be smaller: {calls:?}");
+        assert!(calls[0] < tree_budget(16384) + 10_000);
+    }
+
 }

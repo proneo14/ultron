@@ -144,12 +144,25 @@ fn find_in<'a>(node: &'a UiNode, id: &str) -> Option<&'a UiNode> {
     node.children.iter().find_map(|c| find_in(c, id))
 }
 
+/// Longest element name sent to the model; e-mail rows and tabs can be huge.
+const MAX_NAME_CHARS: usize = 100;
+
+fn clip(s: &str, max: usize) -> std::borrow::Cow<'_, str> {
+    if s.chars().count() <= max {
+        s.into()
+    } else {
+        let mut t: String = s.chars().take(max).collect();
+        t.push('…');
+        t.into()
+    }
+}
+
 fn write_text(node: &UiNode, depth: usize, out: &mut String) {
     use std::fmt::Write;
     let b = node.bounds;
     let _ = write!(out, "{:indent$}{} {}", "", node.id, node.role, indent = depth * 2);
     if !node.name.is_empty() {
-        let _ = write!(out, " {:?}", node.name);
+        let _ = write!(out, " {:?}", clip(&node.name, MAX_NAME_CHARS));
     }
     if let Some(v) = &node.value {
         let _ = write!(out, " value={v:?}");

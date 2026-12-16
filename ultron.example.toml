@@ -30,7 +30,7 @@ decider_model = "gemma4:e4b"
 # seconds, and a duration such as "5m" is passed to Ollama as-is.
 keep_alive = "-1"
 # Context window in tokens sent to Ollama. At least 1024.
-num_ctx = 8192
+num_ctx = 16384
 # 0.0 to 2.0. 0 makes plans as repeatable as the model allows.
 temperature = 0.0
 # Seconds to wait for one Ollama reply. The first request after Ollama starts
