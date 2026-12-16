@@ -8,3 +8,15 @@ rust-version.workspace = true
 
 [dependencies]
 ultron-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+hound = "3.5"
+# Official k2-fsa bindings. The build script downloads the prebuilt static
+# Windows library from github.com/k2-fsa/sherpa-onnx/releases (no CMake).
+sherpa-onnx = "2.0.4"
+
+[dev-dependencies]
+# Used by examples/unpack_model.rs (called from scripts/fetch-models.ps1),
+# because Windows' bundled tar.exe has no bzip2 support. Pure Rust.
+bzip2 = "0.6"
+tar = "0.4"

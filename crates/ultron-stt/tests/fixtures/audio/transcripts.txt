@@ -1,0 +1,8 @@
+open_notepad.wav|open notepad
+play_liked_songs.wav|play my liked songs on spotify
+volume_up.wav|volume up
+switch_to_chrome.wav|switch to chrome
+close_window.wav|close this window
+type_hello.wav|type hello world
+search_weather.wav|search the web for the weather tomorrow
+stop.wav|stop
