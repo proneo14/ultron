@@ -24,6 +24,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{
     ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
+use windows::Win32::Foundation::{LPARAM, TRUE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
+    GWL_EXSTYLE, GW_OWNER, SW_SHOW, WS_EX_TOOLWINDOW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow, GetSystemMetrics,
     GetWindowThreadProcessId, IsIconic, IsWindow, SetForegroundWindow, SetProcessDPIAware,
@@ -427,4 +432,47 @@ pub fn open_apps_folder(app_id: &str) -> Result<Option<u32>> {
             name: app_id.to_string(),
             message: e.to_string(),
         })
+}
+
+/// Hidden, unowned, titled top-level windows: apps minimised to the tray
+/// (Discord, Spotify, Steam...). Returns `(hwnd, pid, title)`.
+pub fn hidden_app_windows() -> Vec<(isize, u32, String)> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+        // SAFETY: lparam is the &mut Vec passed to EnumWindows below, alive for the whole call.
+        let out = unsafe { &mut *(lparam.0 as *mut Vec<(isize, u32, String)>) };
+        // SAFETY: plain queries on a window handle supplied by EnumWindows.
+        unsafe {
+            let tool = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW.0 != 0;
+            let owned = GetWindow(hwnd, GW_OWNER).map(|h| !h.is_invalid()).unwrap_or(false);
+            let len = GetWindowTextLengthW(hwnd);
+            if !IsWindowVisible(hwnd).as_bool() && !tool && !owned && len > 0 {
+                let mut buf = vec![0u16; len as usize + 1];
+                let n = GetWindowTextW(hwnd, &mut buf);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                out.push((hwnd.0 as isize, pid, String::from_utf16_lossy(&buf[..n.max(0) as usize])));
+            }
+        }
+        TRUE
+    }
+    let mut out: Vec<(isize, u32, String)> = Vec::new();
+    // SAFETY: the callback only touches `out` through lparam, during this call.
+    let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut out as *mut _ as isize)) };
+    out
+}
+
+/// Show a hidden window and bring it to the front.
+pub fn show_window(raw: isize) -> Result<()> {
+    let hwnd = to_hwnd(raw);
+    // SAFETY: IsWindow validates the handle; ShowWindow only changes visibility.
+    unsafe {
+        if raw == 0 || !IsWindow(Some(hwnd)).as_bool() {
+            return Err(InputError::InvalidWindow);
+        }
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+    }
+    focus_window(raw)
 }

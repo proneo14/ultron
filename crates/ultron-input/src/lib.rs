@@ -193,6 +193,31 @@ pub fn scroll(at: Option<Point>, dir: Wheel, notches: u32) -> Result<()> {
     }
 }
 
+/// Hidden top-level app windows (apps minimised to the tray): `(hwnd, pid, title)`.
+pub fn hidden_app_windows() -> Vec<(isize, u32, String)> {
+    #[cfg(windows)]
+    {
+        win::hidden_app_windows()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Show a hidden window (an app minimised to the tray) and focus it.
+pub fn show_window(hwnd: isize) -> Result<()> {
+    #[cfg(windows)]
+    {
+        win::show_window(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        Err(InputError::Unsupported)
+    }
+}
+
 /// The current foreground window handle (0 if none).
 pub fn foreground_window() -> isize {
     #[cfg(windows)]

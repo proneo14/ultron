@@ -18,6 +18,11 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-16 Browser close safety; apps hidden in the tray
+- Owner report: "close the gmail tab" closed every tab. Log: the first request pressed Ctrl+W (correct); the follow-up "close this Gmail tab" made the model click e4, the browser window's Close button. Now, in a browser (msedge/chrome/firefox/brave/opera/vivaldi/arc), clicking a button named Close/Exit, Alt+F4, Ctrl+Shift+W and Ctrl+Shift+Q need confirmation ("closes the whole browser window with all its tabs"). The prompt tells the model Ctrl+W closes one tab. Test `closing_a_whole_browser_window_needs_confirmation`.
+- Owner report: "open discord" didn't show the app (it was running, hidden in the tray), so the model fell back to discord.com. `launch` now, when nothing comes to the front within 5 s, focuses a visible window of the app or shows its hidden top-level window (EnumWindows: hidden, unowned, not a tool window, titled; matched by exe/title score >= 80).
+- Check: tests 309 passed, 0 failed, 8 ignored; clippy clean.
+
 ## 2026-12-15 Busy browser windows; "close gmail" no longer closes the browser
 - Owner report: after "open gmail" worked, "close gmail but leave my other tabs open" failed with Ollama HTTP 400 "prompt is longer than the context length". Edge with ~40 tabs plus the Gmail list exceeded num_ctx 8192 (probed: Ollama honours num_ctx up to 32k on this machine).
 - Default `llm.num_ctx` 8192 -> 16384. The planner now sizes the screen description to the context (`tree_budget`, ~2.5 chars/token after a 3.5k-token reserve) and, if Ollama still says the prompt is too long, halves it and retries (test `too_long_prompt_is_retried_with_a_smaller_screen`). Element names are clipped to 100 chars in the prompt.

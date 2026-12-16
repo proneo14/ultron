@@ -83,6 +83,7 @@ Reply with ONLY a JSON object of this form, no prose and no code fences:\n\
     s.push_str("- {\"cmd\":\"double\",\"target\":\"e12\"}  double-click an element\n");
     s.push_str("- {\"cmd\":\"type\",\"target\":\"e7\",\"text\":\"hello\"}  type text (target optional: focused element)\n");
     s.push_str("- {\"cmd\":\"press\",\"keys\":\"ctrl+s\"}  press a key or chord (enter, tab, esc, ctrl+l, alt+f4, ...)\n");
+    s.push_str("  In a browser, ctrl+w closes the current tab; the window's Close button and alt+f4 close every tab.\n");
     let _ = writeln!(
         s,
         "- {{\"cmd\":\"scroll\",\"target\":\"e3\",\"dir\":\"down\",\"amount\":3}}  dir is up/down/left/right, amount 1-{MAX_SCROLL}"

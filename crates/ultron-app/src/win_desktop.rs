@@ -31,6 +31,22 @@ impl WinDesktop {
         Ok(Self { reader, snapshot: None, mapping: None, info: WindowInfo::default(), max_nodes, max_width, observed: 0 })
     }
 
+    /// Focus a visible window of `app`, or show one hidden in the tray.
+    fn bring_forward(&mut self, app: &str) -> Option<&'static str> {
+        if self.focus_app(app).is_ok() {
+            return Some("focused its window");
+        }
+        let best = ultron_input::hidden_app_windows()
+            .into_iter()
+            .map(|(hwnd, pid, title)| {
+                let exe = process_name(pid).unwrap_or_default();
+                (window_match_score(app, &title, &exe), hwnd)
+            })
+            .filter(|(score, _)| *score >= 80)
+            .max_by_key(|(score, _)| *score)?;
+        ultron_input::show_window(best.1).ok().map(|()| "showed it from the tray")
+    }
+
     /// Refuse to type or press keys blind if a different window has come to
     /// the front since the screen was read; the planner re-reads and replans.
     fn ensure_same_window(&self) -> Result<(), String> {
@@ -229,6 +245,13 @@ impl Desktop for WinDesktop {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while ultron_input::foreground_window() == before && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(100));
+        }
+        if ultron_input::foreground_window() == before && !matches!(launched.method, ultron_input::LaunchMethod::Url(_)) {
+            // Already running but nothing came up: it's behind other windows or
+            // hidden in the tray (Discord, Steam...). Bring it forward.
+            if let Some(how) = self.bring_forward(app) {
+                tracing::info!(app, how, "app was already running");
+            }
         }
         std::thread::sleep(Duration::from_millis(400));
         let what = match &launched.method {

@@ -306,6 +306,16 @@ fn risky_element(t: &UiNode, ctx: &GateContext<'_>) -> Option<String> {
     let closes = ["close", "exit", "quit", "close window", "close tab"]
         .iter()
         .any(|p| find_phrase(&ws, p).is_some());
+    let name = t.name.trim().to_lowercase();
+    if matches!(t.role.as_str(), "button" | "titlebar" | "menuitem")
+        && matches!(name.as_str(), "close" | "close window" | "exit")
+        && is_browser(ctx.process_name)
+    {
+        return Some(format!(
+            "{} may close the whole browser window with all its tabs (Ctrl+W closes one tab)",
+            describe(t)
+        ));
+    }
     if closes && title_has_unsaved_changes(ctx.window_title) {
         return Some(format!(
             "{} closes a window with unsaved changes",
@@ -503,6 +513,10 @@ fn risky_chord(c: &Chord, ctx: &GateContext<'_>) -> Option<String> {
         || c.is(true, false, false, "f4")
         || c.is(true, false, false, "q")
         || c.is(true, true, false, "w");
+    let closes_window = c.is(false, false, true, "f4") || c.is(true, true, false, "w") || c.is(true, true, false, "q");
+    if closes_window && is_browser(ctx.process_name) {
+        return Some(format!("{} closes the whole browser window with all its tabs", c_label(c)));
+    }
     if closes && title_has_unsaved_changes(ctx.window_title) {
         return Some(format!(
             "{} closes \"{}\" which has unsaved changes",
@@ -511,6 +525,13 @@ fn risky_chord(c: &Chord, ctx: &GateContext<'_>) -> Option<String> {
         ));
     }
     None
+}
+
+/// Web browsers, by executable name.
+fn is_browser(process_name: &str) -> bool {
+    let p = process_name.trim().to_lowercase();
+    let p = p.strip_suffix(".exe").unwrap_or(&p);
+    matches!(p, "msedge" | "chrome" | "firefox" | "brave" | "opera" | "vivaldi" | "arc" | "iexplore")
 }
 
 fn c_label(c: &Chord) -> String {
@@ -882,4 +903,21 @@ mod tests {
         let j = serde_json::to_string(&v).expect("json");
         assert_eq!(j, r#"{"verdict":"needs_confirmation","reason":"x"}"#);
     }
+
+    #[test]
+    fn closing_a_whole_browser_window_needs_confirmation() {
+        let edge = GateContext { process_name: "msedge.exe", window_title: "Inbox - Gmail", ..GateContext::default() };
+        for keys in ["alt+f4", "ctrl+shift+w"] {
+            let v = check(&Command::Press { keys: keys.into() }, &edge);
+            assert!(v.needs_confirmation(), "{keys}: {v:?}");
+        }
+        assert!(check(&Command::Press { keys: "ctrl+w".into() }, &edge).is_allow());
+        let close = node("button", "Close");
+        let ctx = GateContext { target: Some(&close), ..edge };
+        assert!(check(&Command::Click { target: "e4".into() }, &ctx).needs_confirmation());
+        let notepad = GateContext { process_name: "notepad.exe", target: Some(&close), ..GateContext::default() };
+        assert!(check(&Command::Click { target: "e4".into() }, &notepad).is_allow());
+        assert!(check(&Command::Press { keys: "alt+f4".into() }, &GateContext { process_name: "notepad.exe", ..GateContext::default() }).is_allow());
+    }
+
 }
