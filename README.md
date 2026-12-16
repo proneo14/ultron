@@ -20,7 +20,7 @@ plan is in [docs/manual-tests.md](docs/manual-tests.md).
 
 Verified so far (on the development machine: Windows 10 19045, RTX 3060 12 GB):
 
-- `cargo build --workspace`, `cargo test --workspace` (about 284 tests) and
+- `cargo build --workspace`, `cargo test --workspace` (about 300 tests) and
   `cargo clippy --workspace -- -D warnings` pass.
 - UI Automation: the live Notepad tests passed (read a spawned Notepad's
   element tree, set and read back its text, open its File menu).
@@ -32,22 +32,24 @@ Verified so far (on the development machine: Windows 10 19045, RTX 3060 12 GB):
   microphone opened.
 - `ultron --dry-run --text "volume up 10"` prints the expected key presses; the
   tray app starts in dry-run mode without errors.
-- Ollama answers at `127.0.0.1:11434` with `gemma4:12b` available. The
-  planner's HTTP handling is tested against a mock server.
+- The planner with the real `gemma4:12b` in Ollama: given a synthetic Notepad
+  tree and "type hello into the document", it returned a valid plan (click the
+  editor, type "hello", done) on the first attempt; about 13 s with the model
+  load, 1.8 s warm.
+- End to end with a scripted model and a fake desktop (M12): planning,
+  execution, dry run, confirmations, password block, retries, replanning,
+  instant commands, kill switch, step limit, prompt-injection flagging.
 
 Not verified yet:
 
 - Real synthetic input (SendInput typing, clicks, window focus, app launch) has
   never been run outside unit tests.
-- A planner run against a real window with a real model, and the live Ollama
-  test.
+- A planner run against a real window with the real model.
 - A spoken push-to-talk round trip with a person at the microphone.
 - The keyboard and mouse hooks with real typing: push-to-talk, Esc Esc, and
   "your input stops a run".
 - The confirmation dialog and the password-field block on a live desktop (the
   rules are unit-tested only).
-- Milestone M12 (an end-to-end dry-run integration test with a mock LLM) is not
-  done yet.
 
 ## Requirements
 
@@ -232,7 +234,7 @@ lists every key with its default.
 |-----|---------|---------|
 | `hotkey.push_to_talk` | `"ctrl+space"` | **Not used yet**; push-to-talk is hard-coded to Ctrl+Space. Must not be empty. |
 | `hotkey.kill` | `"esc"` | **Not used yet**; the kill key is hard-coded to Esc. |
-| `hotkey.kill_double_press_ms` | `500` | **Not used yet**; the double-press window is hard-coded to 500 ms. |
+| `hotkey.kill_double_press_ms` | `500` | Window for the Esc Esc double press, in ms. |
 | `llm.provider` | `"ollama"` | Only `"ollama"` is accepted. |
 | `llm.base_url` | `"http://127.0.0.1:11434"` | Ollama address. Must start with `http://` or `https://`. |
 | `llm.planner_model` | `"gemma4:12b"` | Model that writes plans. Use the tag from `ollama list`. Should be a vision model (screenshots are sent for windows with fewer than 8 UI elements). |
@@ -284,9 +286,10 @@ terminal, default No):
 
 **Screen text is data, not instructions.** The planner's system prompt says
 so, and the UI tree is sent inside `<ui_tree>` tags marked as screen data.
-(`ultron-safety` also has a prompt-injection detector for screen text, but the
-app doesn't call it yet.) A small local model can still be misled, which is why
-the gate above checks every step regardless of what the model intended.
+Before each plan, the screen text is also scanned for prompt-injection
+phrases ("ignore previous instructions", "you are now", chat-template markers
+and the like). If any are found, the overlay shows a warning and the planner is
+told explicitly which lines to ignore.
 
 **Kill switch.** In the tray app: Esc twice, or (during a run) any key, click or
 wheel turn of yours. Ultron's own input carries a marker so it isn't mistaken
@@ -318,7 +321,7 @@ One Cargo workspace with eight crates:
 | `ultron-input` | SendInput keyboard (chords, Unicode text) and mouse (move, click, drag, scroll), DPI handling, window focus, launching apps from the Start menu, PATH and App Paths. Tags all its input. |
 | `ultron-capture` | Screen or window capture (Windows.Graphics.Capture with a GDI fallback), downscaling, JPEG/PNG encoding, screenshot-to-screen coordinate mapping, change detection. |
 | `ultron-brain` | LLM provider trait and the Ollama client (`/api/chat`, JSON mode, images), prompt builder, planner loop, instant-command parser. |
-| `ultron-safety` | The safety gate, prompt-injection detection (not wired into the app yet), kill switch, elevation check, JSONL action log with redaction. |
+| `ultron-safety` | The safety gate, prompt-injection detection (flags suspicious screen text to the planner and the overlay), kill switch, elevation check, JSONL action log with redaction. |
 | `ultron-app` | The `ultron` binary: tray icon, keyboard and mouse hooks, overlay, confirmation dialogs, the desktop worker thread and the pipeline. |
 
 The pipeline for one request:
@@ -363,10 +366,6 @@ cargo run -p ultron-stt --release --example transcribe -- some.wav
   wired up yet (see the table above).
 - Only the foreground window is read. Multi-window tasks rely on the model
   using `open` or on instant "switch to" commands.
-- Instant-command key presses (for example Alt+F4 for "close notepad") are
-  checked against the window information from the last planner observation,
-  not a fresh read of the window, so window-specific rules such as "closing a
-  window with unsaved changes" may not apply to them.
 - Ultron can't act on elevated windows, UAC prompts or the secure desktop, by
   design and because Windows blocks input from a normal process to them (no
   uiAccess signing).
@@ -384,7 +383,6 @@ cargo run -p ultron-stt --release --example transcribe -- some.wav
   seconds. No wake word, no streaming recognition, no text-to-speech.
 - Only Ollama is supported as a model provider.
 - The tray menu only has Quit; the icon is the generic Windows application icon.
-- `--help` prints a stray line of three backticks at the end.
 - No installer, no code signing.
 
 ## Credits

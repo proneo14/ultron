@@ -247,8 +247,7 @@ The binary was built in 1.1:
 ```
 
 - **Pass:** prints the usage lines (`--text`, `--dry-run`, `--yes | --no`,
-  `--delay`, `--config`). A stray line of three backticks at the end is a known
-  cosmetic issue.
+  `--delay`, `--config`).
 
 ### 3.1 Instant command (no model)
 
@@ -258,8 +257,7 @@ The binary was built in 1.1:
 
 - **Pass:** a `· volume up` line, five lines
   `· dry run: would {"cmd":"press","keys":"volumeup"}`, and a final
-  `ultron: pressed volumeup x5`. The volume does **not** change. (The last line
-  says "pressed" even in a dry run; that wording is known.)
+  `ultron: would press volumeup x5`. The volume does **not** change.
 - Try a few more; none should take more than a second or touch anything:
 
 ```powershell
@@ -357,7 +355,7 @@ What you should see:
 2. While holding, say clearly: "volume up". Release.
 3. The overlay should show your words in quotes, e.g. `“Volume up.”`, then
    `volume up`, a few `dry run: would {"cmd":"press","keys":"volumeup"}` and
-   finally `pressed volumeup x5`. The volume must **not** change.
+   finally `would press volumeup x5`. The volume must **not** change.
 
 - **Pass:** `Listening…` while held, an accurate transcript after release,
   nothing executed.
@@ -421,8 +419,8 @@ world", release.
 - Then "close notepad" (instant command: switch to Notepad, then Alt+F4).
   Notepad has unsaved changes (its title starts with `*`), and the safety rules
   ask before closing such a window, so an **Ultron: confirm** box is expected.
-  Instant commands don't re-read the screen first, though, so this check may
-  not fire here: **note whether the confirm box appeared.** Answer **Yes**; when
+  Ultron re-reads the window after switching to it, so the box should appear;
+  if it doesn't, that's a failure to report. Answer **Yes**; when
   Notepad asks to save, choose **Don't Save** yourself.
 
 ### 6.2 Volume

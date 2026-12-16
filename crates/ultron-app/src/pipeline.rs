@@ -76,6 +76,12 @@ impl Pipeline {
 
     async fn run_instant(&self, request: &str, steps: &[Step]) -> Vec<String> {
         let mut lines = Vec::new();
+        // Read the window first so key presses are checked against it, not a stale one.
+        if steps.iter().any(|s| matches!(s, Step::Press(_))) {
+            if let Err(e) = self.worker.observe().await {
+                tracing::warn!("observe before instant command: {e}");
+            }
+        }
         for step in steps {
             if self.kill.is_triggered() {
                 lines.push("stopped".into());
@@ -84,13 +90,19 @@ impl Pipeline {
             let line = match step {
                 Step::Launch(app) => self.worker.launch(app).await.unwrap_or_else(|e| format!("couldn't open {app}: {e}")),
                 Step::Focus(app) => match self.worker.focus_app(app).await {
-                    Ok(s) => s,
+                    Ok(s) => {
+                        // The foreground window changed; re-read it for the presses that follow.
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                        let _ = self.worker.observe().await;
+                        s
+                    }
                     Err(e) => {
                         lines.push(format!("couldn't switch to {app}: {e}"));
                         break;
                     }
                 },
                 Step::Press(keys) => match self.worker.execute(request, &Command::Press { keys: keys.clone() }).await {
+                    StepOutcome::Ok(note) if note.starts_with("dry run") => format!("would press {keys}"),
                     StepOutcome::Ok(_) => format!("pressed {keys}"),
                     StepOutcome::Failed(e) => format!("{keys} failed: {e}"),
                     StepOutcome::Refused(e) => {

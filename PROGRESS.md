@@ -18,6 +18,18 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M13 manual test script + M14 docs: done (merged from agent/m13-m14-docs, ee981ff + 11c8502); fixes from the docs review
+- `docs/manual-tests.md`: 7 parts from safest to riskiest (build/tests, the 8 ignored live tests, dry-run CLI, live CLI on Notepad, tray dry run, tray live, safety checks), pass/fail criteria, results table, what to report back. The live run itself is for the owner.
+- `README.md` (status, requirements, setup, usage, config reference, safety, architecture, limitations, credits) and `ultron.example.toml`.
+- Issues the docs agent found while reading the code, now fixed:
+  - Instant-command key presses were gated against stale window info: the pipeline now observes before instant presses and again after switching apps.
+  - The prompt-injection detector was unused: every observation is now scanned; matches show an overlay warning and are listed to the planner as text to ignore (new e2e test).
+  - `hotkey.kill_double_press_ms` is now used. `--help` no longer prints stray backticks. Dry-run instant commands say "would press".
+  - Still not wired (documented): `hotkey.push_to_talk`/`hotkey.kill` keys (hard-coded Ctrl+Space / Esc), `llm.decider_model`, `stt.sample_rate`, `safety.confirm_risky`.
+- **Live model check:** `ULTRON_TEST_MODEL=gemma4:12b cargo test -p ultron-brain --test ollama_mock -- --ignored live_ollama` passed: valid plan (click editor, type "hello", done) first try; 13.2 s with model load, 1.8 s warm.
+- Check: build ok; `cargo test --workspace` 300 passed, 0 failed, 8 ignored; clippy clean.
+- **All milestones M0-M14 are ticked.** What remains is the owner's hands-on run of docs/manual-tests.md.
+
 ## 2026-12-15 M12 End to end (dry-run): done
 - `crates/ultron-app/tests/e2e.rs` (11 tests): real `Pipeline` + `Planner` + `Worker` + safety gate + action log, with `ScriptedProvider` and `FakeDesktop` (Notepad-like tree with a Delete button and a password field). Covers: plan in code fences executes and finishes; dry run executes nothing; risky click asks and respects No / runs after Yes; password typing blocked even with Yes; unknown element id retried; failed step triggers a replan; instant commands skip the model ("Hey Ultron, could you open Spotify?", "volume up"); kill switch mid-run stops the next click; step limit; empty request.
 - `crates/ultron-app/tests/cli.rs` (4 tests): the `ultron` binary with `--dry-run --text` for "volume up 10" (5 described presses, nothing pressed) and "open notepad" (not launched), `--help`, unknown flag.

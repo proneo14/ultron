@@ -108,7 +108,13 @@ impl UserIo for GuiIo {
 /// Run the tray app until Quit. `pipeline` must have been built with a [`GuiIo`]
 /// and the same `kill` switch.
 /// `make_ears` runs on the runner thread (the microphone must stay on one thread).
-pub fn run<F>(pipeline: Pipeline, make_ears: F, kill: KillSwitch, dry_run: bool) -> anyhow::Result<()>
+pub fn run<F>(
+    pipeline: Pipeline,
+    make_ears: F,
+    kill: KillSwitch,
+    dry_run: bool,
+    double_press_ms: u64,
+) -> anyhow::Result<()>
 where
     F: FnOnce() -> Box<dyn Ears> + Send + 'static,
 {
@@ -118,7 +124,7 @@ where
         .set(Shared {
             overlay: AtomicIsize::new(0),
             status: Mutex::new(String::new()),
-            hotkeys: Mutex::new(HotkeyState::new(500)),
+            hotkeys: Mutex::new(HotkeyState::new(double_press_ms)),
             running: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             kill,

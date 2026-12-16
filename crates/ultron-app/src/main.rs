@@ -40,7 +40,7 @@ fn parse_args() -> anyhow::Result<Args> {
             "--delay" => args.delay = it.next().context("--delay needs seconds")?.parse().context("--delay")?,
             "--config" | "-c" => args.config = PathBuf::from(it.next().context("--config needs a path")?),
             "--help" | "-h" => {
-                println!("{}", include_str!("main.rs").lines().skip(3).take(7).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n"));
+                println!("{}", include_str!("main.rs").lines().skip(3).take(8).filter(|l| !l.contains("```")).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n"));
                 std::process::exit(0);
             }
             other => bail!("unknown argument {other:?} (try --help)"),
@@ -83,7 +83,7 @@ fn run_gui(cfg: &Config, dry_run: bool) -> anyhow::Result<()> {
             Err(e) => Box::new(ultron_app::ears::NoEars(e)),
         }
     };
-    ultron_app::gui::run(pipeline, make_ears, kill, dry_run || cfg.safety.dry_run)
+    ultron_app::gui::run(pipeline, make_ears, kill, dry_run || cfg.safety.dry_run, cfg.hotkey.kill_double_press_ms)
 }
 
 #[cfg(not(windows))]

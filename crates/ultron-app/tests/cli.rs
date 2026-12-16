@@ -15,7 +15,7 @@ fn dry_run_instant_command_prints_what_it_would_press() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "stdout: {stdout}\nstderr: {stderr}");
-    assert!(stdout.contains("pressed volumeup x5"), "stdout: {stdout}");
+    assert!(stdout.contains("would press volumeup x5"), "stdout: {stdout}");
     assert_eq!(stderr.matches("dry run: would").count(), 5, "stderr: {stderr}");
 }
 
