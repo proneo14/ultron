@@ -3,3 +3,4 @@
 *.onnx
 *.log
 .env
+/.claude/worktrees/

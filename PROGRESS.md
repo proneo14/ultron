@@ -18,6 +18,12 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M3 UI Automation act: done
+- `ultron-ui::act`: `Snapshot::activate(id)` (Invoke, else Toggle, else SelectionItem, else Expand/Collapse; returns which), `set_value` / `get_value` (Value pattern; refuses password, disabled and read-only fields, re-checks password on the live element), `focus`, `scroll(id, dir, amount)` (Scroll pattern, small steps). No pointer movement or keystrokes. Unsupported controls return `UiError::Unsupported` so the executor can fall back to a real click at `Bounds::center()` (M4).
+- Check: build ok; `cargo test --workspace` 55 passed, 0 failed, 2 ignored; clippy clean. Live tests (`cargo test -p ultron-ui --test live_notepad -- --ignored --test-threads=1`) both passed: set "hello from ultron" in a spawned Notepad and read it back, activated the File menu (Invoked); Notepad killed without saving.
+- Parallel agents are building M4, M5, M6+M7, M8+M9 and M10 on `agent/*` branches; `.claude/worktrees/` is now gitignored.
+- Next: merge agent branches as they finish; M11 needs them.
+
 ## 2026-12-15 M2 UI Automation read: done
 - `ultron-ui::tree`: platform-independent `RawNode` -> `UiTree` pruning: drops offscreen/zero-size nodes, flattens anonymous panes/groups, drops empty text, keeps unnamed interactive controls, breadth-first node cap (default 300), ids `e0..` in reading order, `handle_of(id)` maps back to live elements. Output as compact JSON or token-cheap prompt text (`e3 button "Save" @x,y wxh [flags]`).
 - `ultron-ui::win` (Windows only): `UiReader` over the `uiautomation` 0.26 crate, control-view walk (depth 40, 5000 raw nodes max), foreground window or window by PID, values read only for edit/document/combobox and never for password fields. `Snapshot::element(id)` returns the live `UIElement` for M3.

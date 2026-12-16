@@ -102,7 +102,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
       `ui-dump` prints it. Unit tests for pruning/serialization run on synthetic trees
       (no desktop). Ignored live test: spawn notepad.exe, dump its tree, find the
       edit control, kill notepad.
-- [ ] **M3 UI Automation act.** invoke, set value, focus, scroll by element id. Ignored live
+- [x] **M3 UI Automation act.** invoke, set value, focus, scroll by element id. Ignored live
       test: spawn notepad, set text "hello from ultron" through ValuePattern, read it
       back, close without saving. Only ever act on windows of processes the test
       itself spawned.
