@@ -106,19 +106,19 @@ or a live Ollama are `#[ignore]` and run only by hand or with
       test: spawn notepad, set text "hello from ultron" through ValuePattern, read it
       back, close without saving. Only ever act on windows of processes the test
       itself spawned.
-- [ ] **M4 Input.** _(assigned: branch `agent/m4-input`)_ SendInput keyboard (key chords, unicode text) and mouse (move, click,
+- [x] **M4 Input.** _(merged from `agent/m4-input`)_ SendInput keyboard (key chords, unicode text) and mouse (move, click,
       drag, scroll), app launch by name (Start menu shortcuts plus PATH), window focus.
       Unit tests for chord parsing ("ctrl+shift+s") and coordinate mapping incl. DPI
       scaling. Live tests ignored.
 - [x] **M5 Safety.** _(merged from `agent/m5-safety`)_ Risk classifier (rules), confirmation requirement, password-field
       block, elevated-window block, kill-switch flag shared across threads. Unit tests
       for each rule, including prompt-injection-like screen text.
-- [ ] **M6 Brain.** _(assigned: branch `agent/m6-m7-brain`)_ Ollama client (reqwest, `/api/chat`, JSON format, images as base64),
+- [x] **M6 Brain.** _(merged from `agent/m6-m7-brain`)_ Ollama client (reqwest, `/api/chat`, JSON format, images as base64),
       provider trait, prompt builder (system prompt, tree, request, history), planner
       loop with step limit. Tests use a mock HTTP server (`wiremock` or similar) with
       recorded responses: valid plan, malformed plan, timeout. Ignored live test
       against real Ollama.
-- [ ] **M7 Instant commands.** _(assigned: branch `agent/m6-m7-brain`)_ Model-free handling of open/close/switch app, volume,
+- [x] **M7 Instant commands.** _(merged from `agent/m6-m7-brain`)_ Model-free handling of open/close/switch app, volume,
       media keys, "stop". Table-driven tests on transcripts.
 - [ ] **M8 STT.** _(assigned: branch `agent/m8-m9-stt`)_ sherpa-onnx through a crate with prebuilt Windows binaries (no CMake
       needed; check `sherpa-rs` with its download-binaries feature or equivalent).
@@ -130,7 +130,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
 - [ ] **M9 Mic + VAD.** _(assigned: branch `agent/m8-m9-stt`)_ cpal capture at 16 kHz mono, resampling if needed, push-to-talk
       buffer, Silero VAD trim (ort) optional. Unit tests on the resampler and buffer;
       mic test ignored.
-- [ ] **M10 Capture.** _(assigned: branch `agent/m10-capture`)_ Screen capture of the primary monitor or one window, downscale to
+- [x] **M10 Capture.** _(merged from `agent/m10-capture`)_ Screen capture of the primary monitor or one window, downscale to
       at most 1280 px wide, PNG/JPEG encode, frame-diff change detection. Unit tests on
       downscale and diff with synthetic images; live capture test ignored.
 - [ ] **M11 App shell.** `ultron-app`: tray icon (start/stop, quit), global hotkey
