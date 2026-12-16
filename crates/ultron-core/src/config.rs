@@ -59,7 +59,7 @@ impl Default for LlmConfig {
         Self {
             provider: "ollama".into(),
             base_url: "http://127.0.0.1:11434".into(),
-            planner_model: "qwen3-vl:8b".into(),
+            planner_model: "gemma4:12b".into(),
             decider_model: "gemma4:e4b".into(),
             keep_alive: "-1".into(),
             num_ctx: 8192,

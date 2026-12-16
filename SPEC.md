@@ -16,7 +16,7 @@ is added.
 ## Target machine
 - Windows 10 Home 19045, RTX 3060 12 GB, 32 GB RAM
 - Rust 1.94 (MSVC), Visual Studio 2022 C++ tools. No CMake or clang installed.
-- Ollama at `http://127.0.0.1:11434` (may not be installed or running yet)
+- Ollama at `http://127.0.0.1:11434` (installed; Gemma 4 12B being pulled)
 
 ## Architecture
 
@@ -67,7 +67,7 @@ screenshot pixels, mapped to screen points, and is only allowed when a
 screenshot was sent.
 
 ### Models (Ollama, configurable in `ultron.toml`)
-- planner: `qwen3-vl:8b` (vision); fallback `gemma4:12b`
+- planner: `gemma4:12b` (installed by the user); alternative `qwen3-vl:8b`
 - decider (fast, text only): a ~4B model for "which element?" questions
 - Check the exact tags against the Ollama library; don't hard-code them outside config.
 - Settings: keep_alive -1, num_ctx 8192, format json, temperature 0.

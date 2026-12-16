@@ -13,7 +13,7 @@ Newest entry first. Each loop iteration adds one entry:
 ## Blockers for the user
 (Things the agent can't do unattended, e.g. installing software, granting permissions.)
 
-- Ollama is not installed yet (or not on PATH). Live LLM tests stay ignored until it is.
+- Ollama is installed (not on PATH for the agent shell yet). Check the exact Gemma 4 tag with `ollama list` and set it in `ultron.toml` if it differs from `gemma4:12b`.
 - CMake is not installed. Prefer crates with prebuilt binaries; if one truly needs CMake, log it here.
 
 ## Log

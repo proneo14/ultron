@@ -10,8 +10,10 @@ before doing anything.
    `cargo clippy --workspace -- -D warnings`. All three must pass.
 4. Tick the milestone in SPEC.md only if its check passed. Add an entry to
    PROGRESS.md (newest first).
-5. Commit to the current branch with a message like `M3: UI Automation actions`.
-   Never push. Never rewrite history.
+5. Commit to the current branch with a message like `M3: UI Automation actions`,
+   then `git push`. Commit and push at sensible checkpoints inside a milestone
+   too (each must build), so there are many versions to go back to. Never
+   force-push. Never rewrite history.
 
 If a milestone is stuck after two real attempts, mark it blocked in PROGRESS.md
 with the error and what was tried, then move to the next one.
