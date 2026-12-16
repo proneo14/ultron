@@ -76,7 +76,14 @@ fn run_gui(cfg: &Config, dry_run: bool) -> anyhow::Result<()> {
     let kill = KillSwitch::new();
     let io: Arc<dyn UserIo> = Arc::new(ultron_app::gui::GuiIo);
     let pipeline = build_pipeline(cfg, dry_run, io, kill.clone())?;
-    ultron_app::gui::run(pipeline, Box::new(ultron_app::ears::NoEars), kill, dry_run || cfg.safety.dry_run)
+    let (model_dir, threads) = (cfg.stt.model_dir.clone(), cfg.stt.threads);
+    let make_ears = move || -> Box<dyn ultron_app::ears::Ears> {
+        match ultron_app::ears::SttEars::new(&model_dir, threads) {
+            Ok(e) => Box::new(e),
+            Err(e) => Box::new(ultron_app::ears::NoEars(e)),
+        }
+    };
+    ultron_app::gui::run(pipeline, make_ears, kill, dry_run || cfg.safety.dry_run)
 }
 
 #[cfg(not(windows))]

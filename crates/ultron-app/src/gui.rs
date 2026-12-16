@@ -107,7 +107,11 @@ impl UserIo for GuiIo {
 
 /// Run the tray app until Quit. `pipeline` must have been built with a [`GuiIo`]
 /// and the same `kill` switch.
-pub fn run(pipeline: Pipeline, mut ears: Box<dyn Ears>, kill: KillSwitch, dry_run: bool) -> anyhow::Result<()> {
+/// `make_ears` runs on the runner thread (the microphone must stay on one thread).
+pub fn run<F>(pipeline: Pipeline, make_ears: F, kill: KillSwitch, dry_run: bool) -> anyhow::Result<()>
+where
+    F: FnOnce() -> Box<dyn Ears> + Send + 'static,
+{
     let (tx, rx) = mpsc::channel::<Ptt>();
     let title = if dry_run { "Ultron (dry run)" } else { "Ultron" }.to_owned();
     SHARED
@@ -126,6 +130,9 @@ pub fn run(pipeline: Pipeline, mut ears: Box<dyn Ears>, kill: KillSwitch, dry_ru
 
     // Runner: recording, transcription and requests, off the message loop.
     std::thread::Builder::new().name("ultron-runner".into()).spawn(move || {
+        set_status("Loading speech model…");
+        let mut ears = make_ears();
+        set_status("Ready: hold Ctrl+Space and speak, Esc Esc to stop");
         let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(rt) => rt,
             Err(e) => {

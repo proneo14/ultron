@@ -120,14 +120,14 @@ or a live Ollama are `#[ignore]` and run only by hand or with
       against real Ollama.
 - [x] **M7 Instant commands.** _(merged from `agent/m6-m7-brain`)_ Model-free handling of open/close/switch app, volume,
       media keys, "stop". Table-driven tests on transcripts.
-- [ ] **M8 STT.** _(assigned: branch `agent/m8-m9-stt`)_ sherpa-onnx through a crate with prebuilt Windows binaries (no CMake
+- [x] **M8 STT.** _(merged from `agent/m8-m9-stt`)_ sherpa-onnx through a crate with prebuilt Windows binaries (no CMake
       needed; check `sherpa-rs` with its download-binaries feature or equivalent).
       `scripts/fetch-models.ps1` downloads the Parakeet (or Whisper small) ONNX model
       from the official k2-fsa sherpa-onnx GitHub releases into `models/` and checks
       its SHA-256. Test: transcribe the WAV files in `tests/fixtures/audio/` (generate
       them with Windows SAPI TTS via a PowerShell script) and check the word error
       rate is under a threshold.
-- [ ] **M9 Mic + VAD.** _(assigned: branch `agent/m8-m9-stt`)_ cpal capture at 16 kHz mono, resampling if needed, push-to-talk
+- [x] **M9 Mic + VAD.** _(merged from `agent/m8-m9-stt`)_ cpal capture at 16 kHz mono, resampling if needed, push-to-talk
       buffer, Silero VAD trim (ort) optional. Unit tests on the resampler and buffer;
       mic test ignored.
 - [x] **M10 Capture.** _(merged from `agent/m10-capture`)_ Screen capture of the primary monitor or one window, downscale to

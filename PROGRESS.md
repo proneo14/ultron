@@ -18,6 +18,15 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M8 STT + M9 Mic/VAD: done (merged from agent/m8-m9-stt, 8798197 + fe650f6); speech wired into the tray app
+- Engine: official `sherpa-onnx` crate 2.0.4, statically linked; its build script downloads the prebuilt static lib from k2-fsa GitHub releases (first build ~6 min, per build profile). No CMake.
+- Model: NVIDIA Parakeet TDT 0.6B v3 int8 on CPU (488 MB, SHA-256 pinned). `crates/ultron-stt/scripts/fetch-models.ps1` downloads only from k2-fsa releases into `models/` (gitignored). The agent's downloaded copy was copied into this checkout's `models/`.
+- Fixtures (SAPI TTS, 8 phrases): WER 3.7% (1/27 words), 80-170 ms per phrase, model load ~2.2 s.
+- `Microphone` (cpal) push-to-talk with 30 s cap, own windowed-sinc resampler to 16 kHz, energy VAD trimming, WER utilities.
+- App: `ears::SttEars` (mic + transcriber, VAD-trimmed) created on the runner thread; if the model or mic is missing the overlay says why (`NoEars`). Tray app smoke test: model loaded in 2.2 s, mic "Mic in at front panel (Pink) (Realtek(R) Audio)" at 48 kHz stereo.
+- Merge: Cargo.lock regenerated. Check: build ok; `cargo test --workspace` 284 passed, 0 failed, 8 ignored (fixture WER test ran with the model); clippy clean.
+- Not verified: a real spoken push-to-talk round trip (needs a person at the mic) - in the manual tests.
+
 ## 2026-12-15 M11 App shell: done (speech hook-up pending M8/M9)
 - `ultron-app` is now a lib + `ultron` binary.
   - `pipeline::Pipeline::handle(text)`: instant command (via `parse_instant` -> launch / focus app / gated key presses) or `Planner::run`; kill switch bridged to the planner's cancel flag.
