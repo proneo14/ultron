@@ -136,14 +136,29 @@ again).
 ### Tray app
 
 ```powershell
-.\target\debug\ultron.exe            # live
-.\target\debug\ultron.exe --dry-run  # describe steps, don't carry them out
+cargo build --release -p ultron-app
+Start-Process .\target\release\ultron-tray.exe                  # live, no terminal needed
+Start-Process .\target\release\ultron-tray.exe -ArgumentList --dry-run  # describe steps only
 ```
 
+`ultron-tray.exe` has no console window: you can close the terminal, double-click
+it in Explorer, or put a shortcut to it in the Startup folder
+(`shell:startup`). It finds `ultron.toml` and `models\` in the working directory
+or next to/above the executable, so running it from `target\release` works.
+`ultron.exe` without `--text` runs the same tray app tied to the terminal.
+
+**Dry run means nothing happens on screen**: Ultron only shows what it *would*
+do ("dry run: would launch spotify"). Leave `--dry-run` off to let it act.
+
+Everything it hears and does is written to `%LOCALAPPDATA%\ultron\logs\ultron.log`
+(tray menu: **Open log**); executed commands also go to `actions.jsonl` in the
+same folder.
+
 - An icon appears in the notification area (the generic Windows application
-  icon). Click it for a menu with **Quit**.
+  icon). Click it for a menu: **Pause hotkeys** / **Resume hotkeys** (removes
+  Ultron's keyboard and mouse hooks entirely while paused), **Open log**, **Quit**.
 - A small overlay near the bottom centre of the screen shows the status and the
-  transcript, and hides itself 5 seconds after the last message. It never takes
+  transcript, and hides itself 8 seconds after the last message. It never takes
   focus and clicks go through it.
 - **Hold Ctrl+Space** and speak; release to send. Recording is capped at 30
   seconds. Ctrl+Space is swallowed, so it doesn't reach the app in front.

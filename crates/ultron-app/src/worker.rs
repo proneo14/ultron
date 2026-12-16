@@ -232,12 +232,14 @@ fn execute(
         return StepOutcome::Ok(String::new());
     }
     if opts.dry_run {
-        let note = format!("dry run: would {}", describe(cmd));
+        let note = format!("dry run: would {}", describe(cmd_for_log));
+        tracing::info!("{note}");
         io.status(&note);
         log(opts, cmd_for_log, verdict, "dry run");
         return StepOutcome::Ok(note);
     }
     let result = desktop.act(cmd);
+    tracing::info!(cmd = %describe(cmd_for_log), outcome = %outcome_text(&result), "executed");
     log(opts, cmd_for_log, verdict, &outcome_text(&result));
     match result {
         Ok(note) => StepOutcome::Ok(note),

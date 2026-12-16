@@ -28,6 +28,8 @@ const WM_APP_STATUS: u32 = WM_APP + 1;
 const WM_APP_TRAY: u32 = WM_APP + 2;
 const TIMER_HIDE: usize = 1;
 const MENU_QUIT: usize = 100;
+const MENU_PAUSE: usize = 101;
+const MENU_LOG: usize = 102;
 const OVERLAY_W: i32 = 560;
 const OVERLAY_H: i32 = 52;
 
@@ -49,6 +51,9 @@ struct Shared {
     ptt: Mutex<mpsc::Sender<Ptt>>,
     started: Instant,
     title: String,
+    /// Hook handles (as isize) while hotkeys are active; 0 when paused.
+    kb_hook: AtomicIsize,
+    mouse_hook: AtomicIsize,
 }
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
@@ -131,6 +136,8 @@ where
             ptt: Mutex::new(tx),
             started: Instant::now(),
             title: title.clone(),
+            kb_hook: AtomicIsize::new(0),
+            mouse_hook: AtomicIsize::new(0),
         })
         .map_err(|_| anyhow::anyhow!("gui already running"))?;
 
@@ -164,6 +171,7 @@ where
                             continue;
                         }
                     };
+                    tracing::info!(heard = %text.trim(), "push-to-talk");
                     set_status(&format!("“{}”", text.trim()));
                     if let Some(s) = shared() {
                         s.running.store(true, Ordering::SeqCst);
@@ -172,6 +180,7 @@ where
                     if let Some(s) = shared() {
                         s.running.store(false, Ordering::SeqCst);
                     }
+                    tracing::info!(result = %outcome.summary(), "request finished");
                     set_status(&outcome.summary());
                 }
             }
@@ -228,8 +237,7 @@ where
             tracing::warn!("tray icon could not be added");
         }
 
-        let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), Some(hinstance.into()), 0)?;
-        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), Some(hinstance.into()), 0)?;
+        install_hooks()?;
         set_status(&format!("{title} is ready: hold Ctrl+Space and speak, Esc Esc to stop"));
 
         let mut msg = MSG::default();
@@ -238,11 +246,54 @@ where
             DispatchMessageW(&msg);
         }
 
-        let _ = UnhookWindowsHookEx(kb);
-        let _ = UnhookWindowsHookEx(mouse);
+        remove_hooks();
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
     }
     Ok(())
+}
+
+/// Install the keyboard and mouse hooks (push-to-talk, Esc Esc, pause on input).
+fn install_hooks() -> anyhow::Result<()> {
+    let Some(s) = shared() else { return Ok(()) };
+    // SAFETY: hooks are installed from the GUI thread, which runs the message loop they need.
+    unsafe {
+        let hinstance = GetModuleHandleW(None)?;
+        let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), Some(hinstance.into()), 0)?;
+        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), Some(hinstance.into()), 0)?;
+        s.kb_hook.store(kb.0 as isize, Ordering::SeqCst);
+        s.mouse_hook.store(mouse.0 as isize, Ordering::SeqCst);
+    }
+    tracing::info!("hotkeys on");
+    Ok(())
+}
+
+/// Remove the hooks; Ultron stops seeing any keyboard or mouse input.
+fn remove_hooks() {
+    let Some(s) = shared() else { return };
+    for slot in [&s.kb_hook, &s.mouse_hook] {
+        let h = slot.swap(0, Ordering::SeqCst);
+        if h != 0 {
+            // SAFETY: h was returned by SetWindowsHookExW and is unhooked once (swapped to 0).
+            let _ = unsafe { UnhookWindowsHookEx(HHOOK(h as *mut _)) };
+        }
+    }
+    if let Ok(mut h) = s.hotkeys.lock() {
+        *h = HotkeyState::new(500);
+    }
+    tracing::info!("hotkeys paused");
+}
+
+fn hooks_active() -> bool {
+    shared().is_some_and(|s| s.kb_hook.load(Ordering::SeqCst) != 0)
+}
+
+/// A plain error message box (startup failures in the console-less tray app).
+pub fn error_box(text: &str) {
+    let text = wide(text);
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe {
+        MessageBoxW(None, PCWSTR(text.as_ptr()), w!("Ultron"), MB_OK | MB_ICONERROR | MB_TOPMOST);
+    }
 }
 
 fn now_ms() -> u64 {
@@ -332,7 +383,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 });
                 let _ = KillTimer(Some(hwnd), TIMER_HIDE);
                 if !busy {
-                    SetTimer(Some(hwnd), TIMER_HIDE, 5000, None);
+                    SetTimer(Some(hwnd), TIMER_HIDE, 8000, None);
                 }
                 LRESULT(0)
             }
@@ -383,14 +434,36 @@ unsafe fn show_menu(hwnd: HWND) {
         let title = wide(shared().map(|s| s.title.as_str()).unwrap_or("Ultron"));
         let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let pause = if hooks_active() { w!("Pause hotkeys") } else { w!("Resume hotkeys (Ctrl+Space, Esc Esc)") };
+        let _ = AppendMenuW(menu, MF_STRING, MENU_PAUSE, pause);
+        let _ = AppendMenuW(menu, MF_STRING, MENU_LOG, w!("Open log"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);
         let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, None, hwnd, None);
         let _ = DestroyMenu(menu);
-        if cmd.0 as usize == MENU_QUIT {
-            let _ = DestroyWindow(hwnd);
+        match cmd.0 as usize {
+            MENU_QUIT => {
+                let _ = DestroyWindow(hwnd);
+            }
+            MENU_PAUSE => {
+                if hooks_active() {
+                    remove_hooks();
+                    set_status("Hotkeys paused (tray menu to resume)");
+                } else if let Err(e) = install_hooks() {
+                    set_status(&format!("couldn't resume hotkeys: {e}"));
+                } else {
+                    set_status("Hotkeys on: hold Ctrl+Space and speak");
+                }
+            }
+            MENU_LOG => {
+                if let Some(path) = crate::app::log_file_path() {
+                    let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+                }
+            }
+            _ => {}
         }
     }
 }

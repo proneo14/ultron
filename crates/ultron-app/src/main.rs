@@ -1,7 +1,7 @@
 //! `ultron` command line.
 //!
 //! ```text
-//! ultron                                    tray app: hold Ctrl+Space and speak
+//! ultron                                    tray app in this terminal (ultron-tray.exe runs it without one)
 //! ultron --text "open notepad and type hi"  one request from the terminal
 //!        --dry-run                          print what would happen, do nothing
 //!        --yes | --no                       answer confirmations automatically
@@ -13,12 +13,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{bail, Context};
-use ultron_app::pipeline::Pipeline;
+use ultron_app::app::{build_pipeline, load_config};
 use ultron_app::ui::{ConsoleIo, UserIo};
-use ultron_app::worker::{Worker, WorkerOptions};
-use ultron_brain::{OllamaProvider, Planner};
-use ultron_core::Config;
-use ultron_safety::{ActionLog, KillSwitch};
+use ultron_safety::KillSwitch;
 
 struct Args {
     text: Option<String>,
@@ -49,61 +46,16 @@ fn parse_args() -> anyhow::Result<Args> {
     Ok(args)
 }
 
-/// Build the pipeline: worker thread on the real desktop plus the Ollama planner.
-pub fn build_pipeline(cfg: &Config, dry_run: bool, io: Arc<dyn UserIo>, kill: KillSwitch) -> anyhow::Result<Pipeline> {
-    let opts = WorkerOptions {
-        dry_run: dry_run || cfg.safety.dry_run,
-        log: ActionLog::open_default().ok(),
-        ..WorkerOptions::default()
-    };
-    let (max_nodes, max_width) = (cfg.limits.max_ui_nodes, cfg.limits.screenshot_max_width);
-    #[cfg(windows)]
-    let make = move || -> Result<Box<dyn ultron_app::desktop::Desktop>, String> {
-        Ok(Box::new(ultron_app::win_desktop::WinDesktop::new(max_nodes, max_width)?))
-    };
-    #[cfg(not(windows))]
-    let make = move || -> Result<Box<dyn ultron_app::desktop::Desktop>, String> {
-        let _ = (max_nodes, max_width);
-        Err("Ultron only drives Windows desktops".into())
-    };
-    let worker = Worker::spawn(make, opts, io.clone(), kill.clone()).context("starting desktop worker")?;
-    let planner = Planner::new(Arc::new(OllamaProvider::planner(&cfg.llm)?));
-    Ok(Pipeline { worker, planner, io, kill, max_steps: cfg.limits.max_steps })
-}
-
-#[cfg(windows)]
-fn run_gui(cfg: &Config, dry_run: bool) -> anyhow::Result<()> {
-    let kill = KillSwitch::new();
-    let io: Arc<dyn UserIo> = Arc::new(ultron_app::gui::GuiIo);
-    let pipeline = build_pipeline(cfg, dry_run, io, kill.clone())?;
-    let (model_dir, threads) = (cfg.stt.model_dir.clone(), cfg.stt.threads);
-    let make_ears = move || -> Box<dyn ultron_app::ears::Ears> {
-        match ultron_app::ears::SttEars::new(&model_dir, threads) {
-            Ok(e) => Box::new(e),
-            Err(e) => Box::new(ultron_app::ears::NoEars(e)),
-        }
-    };
-    ultron_app::gui::run(pipeline, make_ears, kill, dry_run || cfg.safety.dry_run, cfg.hotkey.kill_double_press_ms)
-}
-
-#[cfg(not(windows))]
-fn run_gui(_cfg: &Config, _dry_run: bool) -> anyhow::Result<()> {
-    bail!("the tray app only runs on Windows; use --text")
-}
-
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    ultron_app::app::init_console_logging();
     let args = parse_args()?;
-    let cfg = Config::load(&args.config).with_context(|| format!("loading {}", args.config.display()))?;
+    let cfg = load_config(&args.config)?;
 
     let Some(text) = args.text else {
-        return run_gui(&cfg, args.dry_run);
+        #[cfg(windows)]
+        return ultron_app::app::run_tray(&cfg, args.dry_run);
+        #[cfg(not(windows))]
+        bail!("the tray app only runs on Windows; use --text");
     };
     if args.delay > 0 {
         eprintln!("switch to the target window; starting in {} s...", args.delay);

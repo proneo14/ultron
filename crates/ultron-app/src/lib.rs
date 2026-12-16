@@ -5,6 +5,7 @@
 //! - [`desktop`]: the [`desktop::Desktop`] trait and a fake for tests.
 //! - `win_desktop`: the real desktop (Windows only).
 
+pub mod app;
 pub mod desktop;
 pub mod ears;
 #[cfg(windows)]

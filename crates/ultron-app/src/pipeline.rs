@@ -67,6 +67,10 @@ impl Pipeline {
         let bridge = bridge_kill(self.kill.clone(), cancel.clone());
         let mut executor = WorkerExecutor { worker: self.worker.clone(), request: text.to_owned() };
         let result = self.planner.run(text, &mut executor, self.max_steps).await;
+        match &result {
+            Ok(r) => tracing::info!(status = ?r.status, rounds = r.rounds, steps = r.history.len(), "planner run"),
+            Err(e) => tracing::warn!("planner error: {e}"),
+        }
         bridge.store(true, Ordering::SeqCst);
         match result {
             Ok(report) => Outcome::Planned(report),
