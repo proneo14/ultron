@@ -11,6 +11,7 @@ ultron-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 hound = "3.5"
+cpal = "0.15"
 # Official k2-fsa bindings. The build script downloads the prebuilt static
 # Windows library from github.com/k2-fsa/sherpa-onnx/releases (no CMake).
 sherpa-onnx = "2.0.4"

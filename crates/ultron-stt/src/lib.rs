@@ -8,6 +8,7 @@
 //! - [`mic`]: cpal push-to-talk capture (default input device -> 16 kHz mono).
 
 mod error;
+pub mod mic;
 mod resample;
 mod transcriber;
 pub mod vad;
@@ -15,6 +16,7 @@ mod wav;
 pub mod wer;
 
 pub use error::SttError;
+pub use mic::{Microphone, PushToTalkBuffer, Recording};
 pub use resample::{downmix_to_mono, resample};
 pub use transcriber::{ModelFiles, Transcriber, DEFAULT_MODEL_DIR_NAME};
 pub use vad::{speech_bounds, trim_silence, VadConfig};
