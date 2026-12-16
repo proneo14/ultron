@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -15,18 +15,24 @@ use windows::Win32::Graphics::Gdi::{
     DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, VK_CONTROL, VK_SPACE,
+};
 use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use ultron_safety::KillSwitch;
 
 use crate::ears::Ears;
-use crate::hotkeys::{HookAction, HotkeyState, InputEvent};
+use crate::hotkeys::{action, HookAction, InputEvent};
 use crate::pipeline::Pipeline;
 use crate::ui::UserIo;
 
 const WM_APP_STATUS: u32 = WM_APP + 1;
 const WM_APP_TRAY: u32 = WM_APP + 2;
+const WM_APP_HOOKS: u32 = WM_APP + 3;
 const TIMER_HIDE: usize = 1;
+const TIMER_PTT: usize = 2;
+const HOTKEY_PTT: i32 = 1;
 const MENU_QUIT: usize = 100;
 const MENU_PAUSE: usize = 101;
 const MENU_LOG: usize = 102;
@@ -42,14 +48,16 @@ enum Ptt {
 struct Shared {
     overlay: AtomicIsize,
     status: Mutex<String>,
-    hotkeys: Mutex<HotkeyState>,
+    /// Ctrl+Space is held.
+    talking: AtomicBool,
+    /// Ctrl+Space is registered (not paused from the tray menu).
+    hotkey_on: AtomicBool,
     /// A request is being carried out (user input stops it).
     running: AtomicBool,
     /// A confirmation dialog is open (user input must not stop the run).
     asking: AtomicBool,
     kill: KillSwitch,
     ptt: Mutex<mpsc::Sender<Ptt>>,
-    started: Instant,
     title: String,
     /// Hook handles (as isize) while hotkeys are active; 0 when paused.
     kb_hook: AtomicIsize,
@@ -118,7 +126,7 @@ pub fn run<F>(
     make_ears: F,
     kill: KillSwitch,
     dry_run: bool,
-    double_press_ms: u64,
+    _double_press_ms: u64,
 ) -> anyhow::Result<()>
 where
     F: FnOnce() -> Box<dyn Ears> + Send + 'static,
@@ -129,12 +137,12 @@ where
         .set(Shared {
             overlay: AtomicIsize::new(0),
             status: Mutex::new(String::new()),
-            hotkeys: Mutex::new(HotkeyState::new(double_press_ms)),
+            talking: AtomicBool::new(false),
+            hotkey_on: AtomicBool::new(false),
             running: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             kill,
             ptt: Mutex::new(tx),
-            started: Instant::now(),
             title: title.clone(),
             kb_hook: AtomicIsize::new(0),
             mouse_hook: AtomicIsize::new(0),
@@ -145,7 +153,7 @@ where
     std::thread::Builder::new().name("ultron-runner".into()).spawn(move || {
         set_status("Loading speech model…");
         let mut ears = make_ears();
-        set_status("Ready: hold Ctrl+Space and speak, Esc Esc to stop");
+        set_status("Ready: hold Ctrl+Space and speak; Esc or a click stops a run");
         let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(rt) => rt,
             Err(e) => {
@@ -173,13 +181,9 @@ where
                     };
                     tracing::info!(heard = %text.trim(), "push-to-talk");
                     set_status(&format!("“{}”", text.trim()));
-                    if let Some(s) = shared() {
-                        s.running.store(true, Ordering::SeqCst);
-                    }
+                    set_running(true);
                     let outcome = rt.block_on(pipeline.handle(&text));
-                    if let Some(s) = shared() {
-                        s.running.store(false, Ordering::SeqCst);
-                    }
+                    set_running(false);
                     tracing::info!(result = %outcome.summary(), "request finished");
                     set_status(&outcome.summary());
                 }
@@ -237,8 +241,8 @@ where
             tracing::warn!("tray icon could not be added");
         }
 
-        install_hooks()?;
-        set_status(&format!("{title} is ready: hold Ctrl+Space and speak, Esc Esc to stop"));
+        register_ptt(hwnd);
+        set_status(&format!("{title} is ready: hold Ctrl+Space and speak"));
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -247,12 +251,60 @@ where
         }
 
         remove_hooks();
+        let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PTT);
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
     }
     Ok(())
 }
 
-/// Install the keyboard and mouse hooks (push-to-talk, Esc Esc, pause on input).
+/// Mark a request as running or finished, and have the GUI thread add or remove the hooks.
+fn set_running(on: bool) {
+    let Some(s) = shared() else { return };
+    s.running.store(on, Ordering::SeqCst);
+    let hwnd = HWND(s.overlay.load(Ordering::SeqCst) as *mut _);
+    // SAFETY: posting to the GUI thread's window; failure only delays the hook change.
+    let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_HOOKS, WPARAM(0), LPARAM(0)) };
+}
+
+/// Register Ctrl+Space as a system hotkey (no input hook needed while idle).
+fn register_ptt(hwnd: HWND) {
+    let Some(s) = shared() else { return };
+    // SAFETY: registering a hotkey for a window owned by this thread.
+    match unsafe { RegisterHotKey(Some(hwnd), HOTKEY_PTT, MOD_CONTROL | MOD_NOREPEAT, u32::from(VK_SPACE.0)) } {
+        Ok(()) => {
+            s.hotkey_on.store(true, Ordering::SeqCst);
+            tracing::info!("Ctrl+Space registered");
+        }
+        Err(e) => {
+            tracing::error!("Ctrl+Space is taken by another app: {e}");
+            set_status("Ctrl+Space is already used by another app; Ultron can't listen");
+        }
+    }
+}
+
+fn unregister_ptt(hwnd: HWND) {
+    if let Some(s) = shared() {
+        // SAFETY: unregistering this window's own hotkey.
+        let _ = unsafe { UnregisterHotKey(Some(hwnd), HOTKEY_PTT) };
+        s.hotkey_on.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Hooks are installed only while push-to-talk is held or a request is running.
+fn update_hooks() {
+    let Some(s) = shared() else { return };
+    let want = s.talking.load(Ordering::SeqCst) || s.running.load(Ordering::SeqCst);
+    let active = s.kb_hook.load(Ordering::SeqCst) != 0;
+    if want && !active {
+        if let Err(e) = install_hooks() {
+            tracing::warn!("input hooks: {e}");
+        }
+    } else if !want && active {
+        remove_hooks();
+    }
+}
+
+/// Install the keyboard and mouse hooks (swallow Space while talking; stop a run on user input).
 fn install_hooks() -> anyhow::Result<()> {
     let Some(s) = shared() else { return Ok(()) };
     // SAFETY: hooks are installed from the GUI thread, which runs the message loop they need.
@@ -263,7 +315,7 @@ fn install_hooks() -> anyhow::Result<()> {
         s.kb_hook.store(kb.0 as isize, Ordering::SeqCst);
         s.mouse_hook.store(mouse.0 as isize, Ordering::SeqCst);
     }
-    tracing::info!("hotkeys on");
+    tracing::debug!("input hooks on");
     Ok(())
 }
 
@@ -277,14 +329,11 @@ fn remove_hooks() {
             let _ = unsafe { UnhookWindowsHookEx(HHOOK(h as *mut _)) };
         }
     }
-    if let Ok(mut h) = s.hotkeys.lock() {
-        *h = HotkeyState::new(500);
-    }
-    tracing::info!("hotkeys paused");
+    tracing::debug!("input hooks off");
 }
 
-fn hooks_active() -> bool {
-    shared().is_some_and(|s| s.kb_hook.load(Ordering::SeqCst) != 0)
+fn hotkey_active() -> bool {
+    shared().is_some_and(|s| s.hotkey_on.load(Ordering::SeqCst))
 }
 
 /// A plain error message box (startup failures in the console-less tray app).
@@ -296,42 +345,35 @@ pub fn error_box(text: &str) {
     }
 }
 
-fn now_ms() -> u64 {
-    shared().map(|s| s.started.elapsed().as_millis() as u64).unwrap_or(0)
-}
-
-/// Feed one user event to the hotkey state and act on the result. Returns true to swallow it.
+/// Act on one user event. Returns true to swallow it.
 fn handle_event(ev: InputEvent) -> bool {
     let Some(s) = shared() else { return false };
     let running = s.running.load(Ordering::SeqCst) && !s.asking.load(Ordering::SeqCst);
-    let action = match s.hotkeys.lock() {
-        Ok(mut h) => h.on_event(ev, now_ms(), running),
-        Err(_) => return false,
-    };
-    let send = |p: Ptt| {
-        if let Ok(tx) = s.ptt.lock() {
-            let _ = tx.send(p);
-        }
-    };
-    match action {
+    match action(ev, s.talking.load(Ordering::SeqCst), running) {
         HookAction::Pass => false,
         HookAction::Swallow => true,
-        HookAction::StartTalking => {
-            send(Ptt::Start);
-            true
-        }
-        HookAction::StopTalking => {
-            send(Ptt::Stop);
-            true
-        }
         HookAction::Kill => {
-            if !s.kill.is_triggered() && (running || matches!(ev, InputEvent::KeyDown(_))) {
+            if !s.kill.is_triggered() {
                 s.kill.trigger();
                 set_status("Stopped");
             }
             false
         }
     }
+}
+
+fn send_ptt(p: Ptt) {
+    if let Some(s) = shared() {
+        if let Ok(tx) = s.ptt.lock() {
+            let _ = tx.send(p);
+        }
+    }
+}
+
+/// Both Ctrl and Space are still down.
+fn ptt_keys_held() -> bool {
+    // SAFETY: GetAsyncKeyState only reads key state.
+    unsafe { GetAsyncKeyState(i32::from(VK_SPACE.0)) < 0 && GetAsyncKeyState(i32::from(VK_CONTROL.0)) < 0 }
 }
 
 unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -378,13 +420,37 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             WM_APP_STATUS => {
                 let _ = InvalidateRect(Some(hwnd), None, true);
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                let busy = shared().is_some_and(|s| {
-                    s.running.load(Ordering::SeqCst) || s.hotkeys.lock().map(|h| h.is_talking()).unwrap_or(false)
-                });
+                let busy = shared().is_some_and(|s| s.running.load(Ordering::SeqCst) || s.talking.load(Ordering::SeqCst));
                 let _ = KillTimer(Some(hwnd), TIMER_HIDE);
                 if !busy {
                     SetTimer(Some(hwnd), TIMER_HIDE, 8000, None);
                 }
+                LRESULT(0)
+            }
+            WM_HOTKEY if wparam.0 as i32 == HOTKEY_PTT => {
+                if let Some(s) = shared() {
+                    if !s.talking.swap(true, Ordering::SeqCst) {
+                        send_ptt(Ptt::Start);
+                        update_hooks();
+                        SetTimer(Some(hwnd), TIMER_PTT, 30, None);
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == TIMER_PTT => {
+                if !ptt_keys_held() {
+                    let _ = KillTimer(Some(hwnd), TIMER_PTT);
+                    if let Some(s) = shared() {
+                        if s.talking.swap(false, Ordering::SeqCst) {
+                            send_ptt(Ptt::Stop);
+                        }
+                    }
+                    update_hooks();
+                }
+                LRESULT(0)
+            }
+            WM_APP_HOOKS => {
+                update_hooks();
                 LRESULT(0)
             }
             WM_TIMER if wparam.0 == TIMER_HIDE => {
@@ -434,7 +500,7 @@ unsafe fn show_menu(hwnd: HWND) {
         let title = wide(shared().map(|s| s.title.as_str()).unwrap_or("Ultron"));
         let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-        let pause = if hooks_active() { w!("Pause hotkeys") } else { w!("Resume hotkeys (Ctrl+Space, Esc Esc)") };
+        let pause = if hotkey_active() { w!("Pause Ctrl+Space") } else { w!("Resume Ctrl+Space") };
         let _ = AppendMenuW(menu, MF_STRING, MENU_PAUSE, pause);
         let _ = AppendMenuW(menu, MF_STRING, MENU_LOG, w!("Open log"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
@@ -449,13 +515,14 @@ unsafe fn show_menu(hwnd: HWND) {
                 let _ = DestroyWindow(hwnd);
             }
             MENU_PAUSE => {
-                if hooks_active() {
-                    remove_hooks();
-                    set_status("Hotkeys paused (tray menu to resume)");
-                } else if let Err(e) = install_hooks() {
-                    set_status(&format!("couldn't resume hotkeys: {e}"));
+                if hotkey_active() {
+                    unregister_ptt(hwnd);
+                    set_status("Ctrl+Space paused (tray menu to resume)");
                 } else {
-                    set_status("Hotkeys on: hold Ctrl+Space and speak");
+                    register_ptt(hwnd);
+                    if hotkey_active() {
+                        set_status("Ready: hold Ctrl+Space and speak");
+                    }
                 }
             }
             MENU_LOG => {

@@ -80,6 +80,56 @@ pub fn alias_for(query: &str) -> Option<&'static str> {
     ALIASES.iter().find(|(k, _)| *k == q).map(|(_, v)| *v)
 }
 
+/// Well-known sites people ask for by name ("open gmail").
+const SITES: &[(&str, &str)] = &[
+    ("gmail", "https://mail.google.com"),
+    ("google mail", "https://mail.google.com"),
+    ("google", "https://www.google.com"),
+    ("google calendar", "https://calendar.google.com"),
+    ("google drive", "https://drive.google.com"),
+    ("google docs", "https://docs.google.com"),
+    ("google sheets", "https://sheets.google.com"),
+    ("google maps", "https://maps.google.com"),
+    ("youtube", "https://www.youtube.com"),
+    ("github", "https://github.com"),
+    ("reddit", "https://www.reddit.com"),
+    ("twitter", "https://x.com"),
+    ("wikipedia", "https://www.wikipedia.org"),
+    ("amazon", "https://www.amazon.com"),
+    ("netflix", "https://www.netflix.com"),
+    ("chatgpt", "https://chatgpt.com"),
+    ("claude", "https://claude.ai"),
+    ("outlook web", "https://outlook.live.com"),
+];
+
+/// The web address to open for `query`, when it is a URL ("https://..."), a
+/// bare domain ("mail.google.com", "github.com/foo"), or a well-known site
+/// name ("gmail", "youtube"). Only http(s) is ever returned.
+pub fn website_url(query: &str) -> Option<String> {
+    let q = query.trim().trim_end_matches(['.', ',', '!']);
+    let lower = q.to_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return (!q.contains(char::is_whitespace) && q.len() > 8).then(|| q.to_string());
+    }
+    if lower.contains("://") {
+        return None; // file://, ms-settings: and other schemes are not websites
+    }
+    let host = lower.split('/').next().unwrap_or("");
+    let labels: Vec<&str> = host.split('.').collect();
+    let tld = labels.last().copied().unwrap_or("");
+    let is_domain = !lower.contains(char::is_whitespace)
+        && labels.len() >= 2
+        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && (2..=12).contains(&tld.len())
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+        && !matches!(tld, "exe" | "lnk" | "msc" | "bat" | "cmd" | "txt" | "doc" | "pdf" | "png" | "jpg");
+    if is_domain {
+        return Some(format!("https://{q}"));
+    }
+    let name = normalize_name(q.strip_suffix(" website").or_else(|| q.strip_suffix(" site")).unwrap_or(q));
+    SITES.iter().find(|(k, _)| *k == name).map(|(_, url)| (*url).to_string())
+}
+
 /// How well a shortcut name matches a spoken query, or `None` for no match.
 /// Higher is better; compare against [`MIN_MATCH_SCORE`].
 ///
@@ -570,4 +620,22 @@ mod tests {
 
         std::fs::remove_dir_all(&root).unwrap();
     }
+
+    #[test]
+    fn website_urls() {
+        assert_eq!(website_url("https://mail.google.com").as_deref(), Some("https://mail.google.com"));
+        assert_eq!(website_url("mail.google.com").as_deref(), Some("https://mail.google.com"));
+        assert_eq!(website_url("github.com/proneo14").as_deref(), Some("https://github.com/proneo14"));
+        assert_eq!(website_url("Gmail").as_deref(), Some("https://mail.google.com"));
+        assert_eq!(website_url("youtube.").as_deref(), Some("https://www.youtube.com"));
+        assert_eq!(website_url("reddit website").as_deref(), Some("https://www.reddit.com"));
+    }
+
+    #[test]
+    fn non_websites_are_not_urls() {
+        for q in ["spotify", "notepad", "notepad.exe", "file://c:/x", "ms-settings:display", "javascript:alert(1)", "word", "my file.txt", "c:\\windows", "1.2"] {
+            assert_eq!(website_url(q), None, "{q}");
+        }
+    }
+
 }

@@ -231,6 +231,8 @@ pub enum LaunchMethod {
     AppsFolder { name: String, app_id: String },
     /// The name handed to the shell as-is (App Paths registrations, e.g. `winword`).
     Shell(String),
+    /// A website, opened in the default browser.
+    Url(String),
 }
 
 /// Result of [`launch_app`].
@@ -280,6 +282,10 @@ pub fn launch_app(name: &str) -> Result<Launched> {
     #[cfg(windows)]
     {
         win::allow_foreground_any();
+        if let Some(url) = apps::website_url(trimmed) {
+            let pid = win::shell_open(std::ffi::OsStr::new(&url))?;
+            return Ok(Launched { pid, method: LaunchMethod::Url(url) });
+        }
         match find_app(trimmed) {
             Some(LaunchMethod::Shortcut(p)) => {
                 let pid = win::shell_open(p.as_os_str())?;

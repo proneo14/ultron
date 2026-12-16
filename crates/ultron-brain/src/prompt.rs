@@ -78,7 +78,7 @@ You see the foreground window as a UI tree and answer with a short plan of comma
 Reply with ONLY a JSON object of this form, no prose and no code fences:\n\
 {\"steps\":[ ...commands... ]}\n\nCommands:\n",
     );
-    let _ = writeln!(s, "- {{\"cmd\":\"open\",\"app\":\"<app name>\"}}  launch or switch to an app");
+    let _ = writeln!(s, "- {{\"cmd\":\"open\",\"app\":\"<app name, website or URL>\"}}  launch an app, or open a website (gmail, mail.google.com, https://...) in a new browser tab; the screen is re-read afterwards");
     s.push_str("- {\"cmd\":\"click\",\"target\":\"e12\"}  click an element\n");
     s.push_str("- {\"cmd\":\"double\",\"target\":\"e12\"}  double-click an element\n");
     s.push_str("- {\"cmd\":\"type\",\"target\":\"e7\",\"text\":\"hello\"}  type text (target optional: focused element)\n");

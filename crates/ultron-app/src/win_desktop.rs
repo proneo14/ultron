@@ -20,13 +20,27 @@ pub struct WinDesktop {
     info: WindowInfo,
     max_nodes: usize,
     max_width: u32,
+    /// Foreground window when the screen was last read (0 = not read yet).
+    observed: isize,
 }
 
 impl WinDesktop {
     pub fn new(max_nodes: usize, max_width: u32) -> Result<Self, String> {
         ultron_input::make_dpi_aware();
         let reader = UiReader::new().map_err(|e| e.to_string())?;
-        Ok(Self { reader, snapshot: None, mapping: None, info: WindowInfo::default(), max_nodes, max_width })
+        Ok(Self { reader, snapshot: None, mapping: None, info: WindowInfo::default(), max_nodes, max_width, observed: 0 })
+    }
+
+    /// Refuse to type or press keys blind if a different window has come to
+    /// the front since the screen was read; the planner re-reads and replans.
+    fn ensure_same_window(&self) -> Result<(), String> {
+        let now = ultron_input::foreground_window();
+        if self.observed != 0 && now != self.observed {
+            return Err("a different window is in front now than when the screen was read; \
+                        re-read the screen before typing"
+                .into());
+        }
+        Ok(())
     }
 
     fn snap(&self) -> Result<&Snapshot, String> {
@@ -94,8 +108,21 @@ pub fn window_match_score(spoken: &str, title: &str, exe: &str) -> u32 {
     }
 }
 
+/// Keys that act system-wide (media and volume), not on the window in front.
+fn is_global_key(keys: &str) -> bool {
+    let k = keys.trim().to_lowercase();
+    k.starts_with("vol")
+        || k.starts_with("media")
+        || matches!(
+            k.as_str(),
+            "mute" | "play" | "playpause" | "nexttrack" | "nextsong" | "prevtrack" | "previoustrack" | "prevsong"
+                | "previoussong" | "stop"
+        )
+}
+
 impl Desktop for WinDesktop {
     fn observe(&mut self, screenshot: bool) -> Result<PlanContext, String> {
+        self.observed = ultron_input::foreground_window();
         let snap = self.reader.foreground(self.max_nodes).map_err(|e| e.to_string())?;
         let pid = snap.tree.process_id;
         self.info = WindowInfo {
@@ -146,6 +173,9 @@ impl Desktop for WinDesktop {
                 Ok("double-clicked".into())
             }
             Command::Type { target, text } => {
+                if target.is_none() {
+                    self.ensure_same_window()?;
+                }
                 if let Some(id) = target {
                     if self.snap()?.focus(id).is_err() {
                         ultron_input::click(self.center(id)?, MouseButton::Left).map_err(input_err)?;
@@ -156,6 +186,9 @@ impl Desktop for WinDesktop {
                 Ok("typed".into())
             }
             Command::Press { keys } => {
+                if !is_global_key(keys) {
+                    self.ensure_same_window()?;
+                }
                 ultron_input::press(keys).map_err(input_err)?;
                 Ok("pressed".into())
             }
@@ -189,10 +222,22 @@ impl Desktop for WinDesktop {
     }
 
     fn launch(&mut self, app: &str) -> Result<String, String> {
+        let before = ultron_input::foreground_window();
         let launched = ultron_input::launch_app(app).map_err(|e| e.to_string())?;
-        Ok(format!("opened {app}"))
-            .map(|s| if let Some(pid) = launched.pid { format!("{s} (pid {pid})") } else { s })
+        // Give the new window time to come up and take the foreground, so the
+        // next step doesn't land in the window that was in front before.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while ultron_input::foreground_window() == before && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        let what = match &launched.method {
+            ultron_input::LaunchMethod::Url(url) => format!("opened {url} in the browser"),
+            _ => format!("opened {app}"),
+        };
+        Ok(if let Some(pid) = launched.pid { format!("{what} (pid {pid})") } else { what })
     }
+
 
     fn focus_app(&mut self, app: &str) -> Result<String, String> {
         let windows = self.reader.top_level_windows().map_err(|e| e.to_string())?;
@@ -237,4 +282,16 @@ mod tests {
         assert_eq!(window_match_score("spotify", "Untitled - Notepad", "notepad.exe"), 0);
         assert_eq!(window_match_score("  ", "x", "x.exe"), 0);
     }
+
+    #[test]
+    fn global_keys_skip_the_window_check() {
+        use super::is_global_key;
+        for k in ["volumeup", "VolumeDown", "volumemute", "mediaplaypause", "playpause", "nexttrack"] {
+            assert!(is_global_key(k), "{k}");
+        }
+        for k in ["enter", "ctrl+l", "alt+f4", "ctrl+v"] {
+            assert!(!is_global_key(k), "{k}");
+        }
+    }
+
 }

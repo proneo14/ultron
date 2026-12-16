@@ -18,6 +18,13 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 Fixes from the first live use
+- Owner's first live run worked: open/close Spotify, voice dictation into the Claude prompt box.
+- **Snipping Tool broken while Ultron ran** (confirmed: worked when hotkeys were paused). Cause: always-on low-level keyboard/mouse hooks. Push-to-talk is now a registered hotkey (RegisterHotKey Ctrl+Space, release detected by polling key state every 30 ms); the hooks are installed only while Ctrl+Space is held (to swallow Space auto-repeat) or a request runs (Esc / key / click stops it). Idle Ultron watches no input. Esc Esc double press replaced by a single Esc during a run; `HotkeyState` replaced by a pure `hotkeys::action()`.
+- **URL typed into the wrong window** ("open a new browser tab and paste the gmail url": a new browser window opened, the text landed in the previous window). Fixes: `launch` waits up to 5 s for the foreground window to change (+400 ms); the planner drops the rest of a plan after a successful `open` and re-reads the screen (test `open_rereads_the_screen_before_typing`); WinDesktop refuses untargeted `type` and non-media `press` when the foreground window differs from the one observed, so the planner replans instead of typing blind.
+- **Websites**: `open` accepts URLs, bare domains and well-known site names (gmail, youtube, github, ...), opened in the default browser via ShellExecute (http/https only). Prompt updated.
+- Check: build ok; tests 300+ passed, 0 failed; clippy clean. Release binary not rebuilt: two ultron-tray.exe instances started by the owner lock it.
+
 ## 2026-12-15 M13 manual test script + M14 docs: done (merged from agent/m13-m14-docs, ee981ff + 11c8502); fixes from the docs review
 - `docs/manual-tests.md`: 7 parts from safest to riskiest (build/tests, the 8 ignored live tests, dry-run CLI, live CLI on Notepad, tray dry run, tray live, safety checks), pass/fail criteria, results table, what to report back. The live run itself is for the owner.
 - `README.md` (status, requirements, setup, usage, config reference, safety, architecture, limitations, credits) and `ultron.example.toml`.

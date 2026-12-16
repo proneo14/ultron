@@ -1,19 +1,26 @@
-//! Pure keyboard logic for the low-level hook: push-to-talk, double-Esc and
-//! "the user touched the keyboard or mouse" detection. The Win32 hook in
-//! `gui` feeds events in and acts on the returned [`HookAction`].
-
-use ultron_safety::DoublePress;
+//! What the low-level hook does with an event. The hook is only installed
+//! while you're holding Ctrl+Space or while a request is running, so Ultron
+//! watches no input at all when idle (other tools such as the Snipping Tool
+//! are unaffected). Push-to-talk itself is a normal registered hotkey.
 
 /// Virtual-key codes the hook cares about.
 pub mod vk {
     pub const SPACE: u32 = 0x20;
     pub const ESCAPE: u32 = 0x1B;
+    pub const SHIFT: u32 = 0x10;
     pub const CONTROL: u32 = 0x11;
+    pub const MENU: u32 = 0x12;
+    pub const LSHIFT: u32 = 0xA0;
+    pub const RSHIFT: u32 = 0xA1;
     pub const LCONTROL: u32 = 0xA2;
     pub const RCONTROL: u32 = 0xA3;
+    pub const LMENU: u32 = 0xA4;
+    pub const RMENU: u32 = 0xA5;
+    pub const LWIN: u32 = 0x5B;
+    pub const RWIN: u32 = 0x5C;
 }
 
-/// A keyboard or mouse event as the hook saw it.
+/// A keyboard or mouse event from the user (Ultron's own input is filtered out first).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputEvent {
     KeyDown(u32),
@@ -27,74 +34,29 @@ pub enum InputEvent {
 pub enum HookAction {
     /// Let it through.
     Pass,
-    /// Swallow it (push-to-talk keys).
+    /// Swallow it (Space auto-repeat while push-to-talk is held).
     Swallow,
-    /// Start recording, and swallow.
-    StartTalking,
-    /// Stop recording and transcribe, and swallow.
-    StopTalking,
     /// Stop the current run; let the event through.
     Kill,
 }
 
-/// Hook state. `running` is whether a request is being carried out.
-#[derive(Debug)]
-pub struct HotkeyState {
-    ctrl_down: bool,
-    talking: bool,
-    esc: DoublePress,
+fn is_modifier(k: u32) -> bool {
+    use vk::*;
+    matches!(k, SHIFT | CONTROL | MENU | LSHIFT | RSHIFT | LCONTROL | RCONTROL | LMENU | RMENU | LWIN | RWIN)
 }
 
-impl HotkeyState {
-    pub fn new(double_press_ms: u64) -> Self {
-        Self { ctrl_down: false, talking: false, esc: DoublePress::new(double_press_ms) }
+/// Decide what to do with one user event.
+///
+/// - While push-to-talk is held, Space is swallowed so auto-repeat doesn't type spaces.
+/// - While a request runs, Esc, any non-modifier key, a click or the wheel stops it.
+/// - Everything else passes untouched.
+pub fn action(ev: InputEvent, talking: bool, running: bool) -> HookAction {
+    match ev {
+        InputEvent::KeyDown(vk::SPACE) | InputEvent::KeyUp(vk::SPACE) if talking => HookAction::Swallow,
+        InputEvent::KeyDown(k) if running && !is_modifier(k) => HookAction::Kill,
+        InputEvent::Mouse if running => HookAction::Kill,
+        _ => HookAction::Pass,
     }
-
-    pub fn is_talking(&self) -> bool {
-        self.talking
-    }
-
-    /// Handle one event from the user (events Ultron injected must be filtered out before).
-    pub fn on_event(&mut self, ev: InputEvent, now_ms: u64, running: bool) -> HookAction {
-        match ev {
-            InputEvent::KeyDown(k) if is_ctrl(k) => {
-                self.ctrl_down = true;
-                HookAction::Pass
-            }
-            InputEvent::KeyUp(k) if is_ctrl(k) => {
-                self.ctrl_down = false;
-                // Releasing Ctrl first also ends push-to-talk.
-                if self.talking {
-                    self.talking = false;
-                    return HookAction::StopTalking;
-                }
-                HookAction::Pass
-            }
-            InputEvent::KeyDown(vk::SPACE) if self.talking => HookAction::Swallow, // auto-repeat
-            InputEvent::KeyDown(vk::SPACE) if self.ctrl_down => {
-                self.talking = true;
-                HookAction::StartTalking
-            }
-            InputEvent::KeyUp(vk::SPACE) if self.talking => {
-                self.talking = false;
-                HookAction::StopTalking
-            }
-            InputEvent::KeyDown(vk::ESCAPE) => {
-                if self.esc.press(now_ms) || running {
-                    // While running a single Esc stops too; double Esc always does.
-                    HookAction::Kill
-                } else {
-                    HookAction::Pass
-                }
-            }
-            InputEvent::KeyDown(_) | InputEvent::Mouse if running => HookAction::Kill,
-            _ => HookAction::Pass,
-        }
-    }
-}
-
-fn is_ctrl(k: u32) -> bool {
-    matches!(k, vk::CONTROL | vk::LCONTROL | vk::RCONTROL)
 }
 
 #[cfg(test)]
@@ -103,63 +65,31 @@ mod tests {
     use InputEvent::*;
 
     #[test]
-    fn ctrl_space_push_to_talk() {
-        let mut s = HotkeyState::new(500);
-        assert_eq!(s.on_event(KeyDown(vk::LCONTROL), 0, false), HookAction::Pass);
-        assert_eq!(s.on_event(KeyDown(vk::SPACE), 10, false), HookAction::StartTalking);
-        assert!(s.is_talking());
-        assert_eq!(s.on_event(KeyDown(vk::SPACE), 40, false), HookAction::Swallow);
-        assert_eq!(s.on_event(KeyUp(vk::SPACE), 900, false), HookAction::StopTalking);
-        assert!(!s.is_talking());
-        assert_eq!(s.on_event(KeyUp(vk::LCONTROL), 950, false), HookAction::Pass);
+    fn space_is_swallowed_while_talking() {
+        assert_eq!(action(KeyDown(vk::SPACE), true, false), HookAction::Swallow);
+        assert_eq!(action(KeyUp(vk::SPACE), true, false), HookAction::Swallow);
+        assert_eq!(action(KeyDown(0x41), true, false), HookAction::Pass);
     }
 
     #[test]
-    fn releasing_ctrl_first_stops_talking() {
-        let mut s = HotkeyState::new(500);
-        s.on_event(KeyDown(vk::RCONTROL), 0, false);
-        s.on_event(KeyDown(vk::SPACE), 5, false);
-        assert_eq!(s.on_event(KeyUp(vk::RCONTROL), 500, false), HookAction::StopTalking);
-        // The space release afterwards is a plain key-up.
-        assert_eq!(s.on_event(KeyUp(vk::SPACE), 510, false), HookAction::Pass);
+    fn idle_passes_everything() {
+        for ev in [KeyDown(vk::SPACE), KeyDown(vk::ESCAPE), KeyDown(0x53), KeyUp(0x53), Mouse] {
+            assert_eq!(action(ev, false, false), HookAction::Pass, "{ev:?}");
+        }
     }
 
     #[test]
-    fn plain_space_passes() {
-        let mut s = HotkeyState::new(500);
-        assert_eq!(s.on_event(KeyDown(vk::SPACE), 0, false), HookAction::Pass);
-        assert_eq!(s.on_event(KeyUp(vk::SPACE), 5, false), HookAction::Pass);
+    fn user_input_stops_a_run() {
+        assert_eq!(action(KeyDown(vk::ESCAPE), false, true), HookAction::Kill);
+        assert_eq!(action(KeyDown(0x41), false, true), HookAction::Kill);
+        assert_eq!(action(Mouse, false, true), HookAction::Kill);
     }
 
     #[test]
-    fn double_escape_kills_when_idle() {
-        let mut s = HotkeyState::new(500);
-        assert_eq!(s.on_event(KeyDown(vk::ESCAPE), 0, false), HookAction::Pass);
-        assert_eq!(s.on_event(KeyDown(vk::ESCAPE), 300, false), HookAction::Kill);
-    }
-
-    #[test]
-    fn slow_double_escape_does_not_kill_when_idle() {
-        let mut s = HotkeyState::new(500);
-        s.on_event(KeyDown(vk::ESCAPE), 0, false);
-        assert_eq!(s.on_event(KeyDown(vk::ESCAPE), 2000, false), HookAction::Pass);
-    }
-
-    #[test]
-    fn any_user_input_stops_a_run() {
-        let mut s = HotkeyState::new(500);
-        assert_eq!(s.on_event(KeyDown(0x41), 0, true), HookAction::Kill);
-        assert_eq!(s.on_event(Mouse, 0, true), HookAction::Kill);
-        assert_eq!(s.on_event(KeyDown(vk::ESCAPE), 0, true), HookAction::Kill);
-        assert_eq!(s.on_event(KeyDown(0x41), 0, false), HookAction::Pass);
-        assert_eq!(s.on_event(Mouse, 0, false), HookAction::Pass);
-    }
-
-    #[test]
-    fn push_to_talk_still_works_while_running() {
-        let mut s = HotkeyState::new(500);
-        // Ctrl alone doesn't stop a run (it starts push-to-talk).
-        assert_eq!(s.on_event(KeyDown(vk::LCONTROL), 0, true), HookAction::Pass);
-        assert_eq!(s.on_event(KeyDown(vk::SPACE), 5, true), HookAction::StartTalking);
+    fn modifiers_and_key_ups_do_not_stop_a_run() {
+        for k in [vk::LCONTROL, vk::RCONTROL, vk::LSHIFT, vk::LMENU, vk::LWIN, vk::CONTROL] {
+            assert_eq!(action(KeyDown(k), false, true), HookAction::Pass, "{k:#x}");
+        }
+        assert_eq!(action(KeyUp(0x41), false, true), HookAction::Pass);
     }
 }

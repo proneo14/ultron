@@ -161,7 +161,14 @@ impl Planner {
                 let entry = HistoryEntry { command, outcome: outcome.clone() };
                 history.push(entry);
                 match outcome {
-                    StepOutcome::Ok(_) => failures = 0,
+                    StepOutcome::Ok(_) => {
+                        failures = 0;
+                        // A new window is likely in front now: re-read the screen
+                        // instead of typing blind into whatever the old plan assumed.
+                        if matches!(history.last().map(|h| &h.command), Some(Command::Open { .. })) {
+                            break;
+                        }
+                    }
                     StepOutcome::Refused(why) => return report(RunStatus::Refused(why), history, round),
                     StepOutcome::Failed(why) => {
                         failures += 1;
@@ -366,6 +373,25 @@ mod tests {
         let r = pl.run("x", &mut ex, 5).await.expect("run");
         assert_eq!(r.status, RunStatus::Done);
         assert_eq!(ex.executed, vec![Command::Click { target: "e0".into() }]);
+    }
+
+    #[tokio::test]
+    async fn open_rereads_the_screen_before_typing() {
+        let (pl, _) = planner(&[
+            r#"{"steps":[{"cmd":"open","app":"chrome"},{"cmd":"type","text":"mail.google.com"}]}"#,
+            r#"{"steps":[{"cmd":"type","target":"e1","text":"hi"},{"cmd":"done"}]}"#,
+        ]);
+        let mut ex = FakeExec::new();
+        let r = pl.run("x", &mut ex, 5).await.expect("run");
+        assert_eq!(r.status, RunStatus::Done);
+        assert_eq!(ex.observed, 2, "screen must be read again after opening an app");
+        assert_eq!(
+            ex.executed,
+            vec![
+                Command::Open { app: "chrome".into() },
+                Command::Type { target: Some("e1".into()), text: "hi".into() },
+            ]
+        );
     }
 
     #[tokio::test]

@@ -155,16 +155,19 @@ Everything it hears and does is written to `%LOCALAPPDATA%\ultron\logs\ultron.lo
 same folder.
 
 - An icon appears in the notification area (the generic Windows application
-  icon). Click it for a menu: **Pause hotkeys** / **Resume hotkeys** (removes
-  Ultron's keyboard and mouse hooks entirely while paused), **Open log**, **Quit**.
+  icon). Click it for a menu: **Pause Ctrl+Space** / **Resume Ctrl+Space**,
+  **Open log**, **Quit**.
 - A small overlay near the bottom centre of the screen shows the status and the
   transcript, and hides itself 8 seconds after the last message. It never takes
   focus and clicks go through it.
 - **Hold Ctrl+Space** and speak; release to send. Recording is capped at 30
-  seconds. Ctrl+Space is swallowed, so it doesn't reach the app in front.
-- **Esc twice within 500 ms** stops the current request at any time.
-- While a request is running, **any key press, mouse click or wheel turn** of
-  yours stops it, as does a single Esc. Moving the mouse without clicking does
+  seconds, so split long dictation into several holds. Ctrl+Space is a normal
+  registered Windows hotkey, so it doesn't reach the app in front.
+- **Ultron watches no keyboard or mouse input while idle.** Its input hooks are
+  installed only while you hold Ctrl+Space or while a request is running, so
+  the Snipping Tool (Win+Shift+S) and other global shortcuts are unaffected.
+- While a request is running, **Esc, any other key press, a mouse click or a
+  wheel turn** of yours stops it. Moving the mouse without clicking does
   not. Ultron tags its own synthetic input so it doesn't stop itself.
 - Risky steps open a topmost **Ultron: confirm** Yes/No box (default No).
   Answering it doesn't count as interrupting.
@@ -249,7 +252,7 @@ lists every key with its default.
 |-----|---------|---------|
 | `hotkey.push_to_talk` | `"ctrl+space"` | **Not used yet**; push-to-talk is hard-coded to Ctrl+Space. Must not be empty. |
 | `hotkey.kill` | `"esc"` | **Not used yet**; the kill key is hard-coded to Esc. |
-| `hotkey.kill_double_press_ms` | `500` | Window for the Esc Esc double press, in ms. |
+| `hotkey.kill_double_press_ms` | `500` | **Not used**: a single Esc now stops a run, and no input is watched while idle. |
 | `llm.provider` | `"ollama"` | Only `"ollama"` is accepted. |
 | `llm.base_url` | `"http://127.0.0.1:11434"` | Ollama address. Must start with `http://` or `https://`. |
 | `llm.planner_model` | `"gemma4:12b"` | Model that writes plans. Use the tag from `ollama list`. Should be a vision model (screenshots are sent for windows with fewer than 8 UI elements). |
@@ -306,8 +309,8 @@ phrases ("ignore previous instructions", "you are now", chat-template markers
 and the like). If any are found, the overlay shows a warning and the planner is
 told explicitly which lines to ignore.
 
-**Kill switch.** In the tray app: Esc twice, or (during a run) any key, click or
-wheel turn of yours. Ultron's own input carries a marker so it isn't mistaken
+**Kill switch.** In the tray app, while a request runs: Esc, or any other key,
+click or wheel turn of yours. Ultron's own input carries a marker so it isn't mistaken
 for yours.
 
 **Action log.** Every executed, refused, declined or dry-run step is appended
@@ -377,7 +380,7 @@ cargo run -p ultron-stt --release --example transcribe -- some.wav
 ## Known limitations
 
 - Pre-alpha and largely untested on a live desktop; see [Status](#status).
-- Hotkeys are hard-coded (Ctrl+Space, Esc Esc). Several config keys are not
+- Hotkeys are hard-coded (Ctrl+Space; Esc stops a run). Several config keys are not
   wired up yet (see the table above).
 - Only the foreground window is read. Multi-window tasks rely on the model
   using `open` or on instant "switch to" commands.
