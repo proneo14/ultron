@@ -426,7 +426,13 @@ dependencies = [
 name = "ultron-safety"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
  "ultron-core",
+ "ultron-ui",
+ "windows",
 ]
 
 [[package]]
