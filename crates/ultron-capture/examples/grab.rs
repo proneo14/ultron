@@ -3,7 +3,7 @@
 //! ```text
 //! cargo run -p ultron-capture --example grab -- --out shot.jpg
 //!     [--monitor N | --window HWND] [--backend auto|wgc|gdi]
-//!     [--max-width 1280] [--quality 80] [--list]
+//!     [--max-width 1280] [--quality 80] [--repeat N] [--list]
 //! ```
 
 use std::time::Instant;
@@ -26,6 +26,7 @@ fn main() -> Result<()> {
     let mut max_width = DEFAULT_MAX_WIDTH;
     let mut quality = DEFAULT_JPEG_QUALITY;
     let mut list = false;
+    let mut repeat = 1u32;
 
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -45,6 +46,7 @@ fn main() -> Result<()> {
             "--max-width" => max_width = val()?.parse()?,
             "--quality" => quality = val()?.parse()?,
             "--list" => list = true,
+            "--repeat" => repeat = val()?.parse::<u32>()?.max(1),
             other => bail!("unknown argument {other}"),
         }
     }
@@ -56,6 +58,12 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    // Extra grabs (timing only) before the one that is saved.
+    for i in 1..repeat {
+        let t = Instant::now();
+        let f = capture(target, backend)?;
+        println!("grab {i}: {:?} in {:?}", f.backend, t.elapsed());
+    }
     let t = Instant::now();
     let frame = capture(target, backend)?;
     let grab = t.elapsed();

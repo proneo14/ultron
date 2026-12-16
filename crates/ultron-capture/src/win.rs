@@ -247,11 +247,16 @@ pub(crate) fn capture(target: Target, backend: Backend) -> Result<Frame> {
 // ---------------------------------------------------------------------------
 // Windows.Graphics.Capture
 
-fn wgc(target: &Resolved) -> Result<RgbaImage> {
-    // SAFETY: initialising the WinRT apartment for this thread. S_FALSE or
-    // RPC_E_CHANGED_MODE (already initialised) are fine and ignored.
-    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+thread_local! {
+    /// D3D devices reused by later WGC captures on the same thread.
+    static DEVICES: std::cell::RefCell<Option<(ID3D11Device, IDirect3DDevice)>> =
+        const { std::cell::RefCell::new(None) };
+}
 
+fn d3d_devices() -> Result<(ID3D11Device, IDirect3DDevice)> {
+    if let Some(pair) = DEVICES.with(|d| d.borrow().clone()) {
+        return Ok(pair);
+    }
     let mut device: Option<ID3D11Device> = None;
     // SAFETY: standard device creation with valid out-pointer.
     unsafe {
@@ -277,6 +282,17 @@ fn wgc(target: &Resolved) -> Result<RgbaImage> {
     let d3d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
         .and_then(|i| i.cast())
         .map_err(os("CreateDirect3D11DeviceFromDXGIDevice"))?;
+    let pair = (device, d3d);
+    DEVICES.with(|d| *d.borrow_mut() = Some(pair.clone()));
+    Ok(pair)
+}
+
+fn wgc(target: &Resolved) -> Result<RgbaImage> {
+    // SAFETY: initialising the WinRT apartment for this thread. S_FALSE or
+    // RPC_E_CHANGED_MODE (already initialised) are fine and ignored.
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+
+    let (device, d3d) = d3d_devices()?;
 
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
         .map_err(os("GraphicsCaptureItem factory"))?;
