@@ -1,0 +1,63 @@
+# Example Ultron configuration.
+#
+# Copy this file to `ultron.toml` in the folder you start Ultron from (or pass
+# `--config path\to\file.toml`). Every key is optional: a missing key, a missing
+# section or a missing file all mean "use the default". The values below ARE
+# the defaults. Unknown keys are an error, so a typo is reported instead of
+# being silently ignored.
+
+[hotkey]
+# NOT USED YET: the tray app currently hard-codes these. Push-to-talk is always
+# Ctrl+Space, the kill switch is always Esc twice within 500 ms. Changing them
+# here has no effect (only push_to_talk is checked: it must not be empty).
+push_to_talk = "ctrl+space"
+kill = "esc"
+kill_double_press_ms = 500
+
+[llm]
+# Only "ollama" is supported so far.
+provider = "ollama"
+# Must start with http:// or https://.
+base_url = "http://127.0.0.1:11434"
+# The model that writes plans. Must match a tag from `ollama list`.
+# It should be a vision model: a screenshot is sent when a window exposes
+# very few UI Automation elements.
+planner_model = "gemma4:12b"
+# NOT USED YET: reserved for a small, fast "which element?" model. The tag is
+# an unverified guess.
+decider_model = "gemma4:e4b"
+# Ollama keep_alive. "-1" keeps the model loaded forever, a plain number is
+# seconds, and a duration such as "5m" is passed to Ollama as-is.
+keep_alive = "-1"
+# Context window in tokens sent to Ollama. At least 1024.
+num_ctx = 8192
+# 0.0 to 2.0. 0 makes plans as repeatable as the model allows.
+temperature = 0.0
+# Seconds to wait for one Ollama reply. The first request after Ollama starts
+# also loads the model, which can take a while.
+timeout_secs = 60
+
+[limits]
+# Most planner rounds (observe -> plan -> act) per request. 1 to 100.
+max_steps = 15
+# Most UI Automation elements sent to the model per screen. Above 0.
+max_ui_nodes = 300
+# Screenshots are downscaled to at most this many pixels wide. At least 320.
+screenshot_max_width = 1280
+
+[stt]
+# Folder with the speech model. Either the model folder itself, or a parent
+# folder that contains it (the Parakeet folder is preferred). Relative paths
+# are relative to the folder you start Ultron from.
+model_dir = "models"
+# NOT USED YET: the microphone is always resampled to 16 kHz.
+sample_rate = 16000
+# CPU threads for speech recognition.
+threads = 4
+
+[safety]
+# NOT USED YET: confirmations for risky steps are always on and cannot be
+# turned off. Setting this to false changes nothing.
+confirm_risky = true
+# true = describe every step instead of carrying it out, same as --dry-run.
+dry_run = false
