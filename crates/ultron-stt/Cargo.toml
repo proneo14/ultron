@@ -1,0 +1,10 @@
+[package]
+name = "ultron-stt"
+description = "Microphone capture and on-device speech-to-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ultron-core.workspace = true

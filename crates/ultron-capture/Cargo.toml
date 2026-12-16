@@ -1,0 +1,10 @@
+[package]
+name = "ultron-capture"
+description = "Screen capture, downscaling and change detection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ultron-core.workspace = true

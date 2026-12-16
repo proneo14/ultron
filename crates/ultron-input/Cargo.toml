@@ -1,0 +1,10 @@
+[package]
+name = "ultron-input"
+description = "Synthetic mouse and keyboard input, app launch, window focus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ultron-core.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "ultron-brain"
+description = "LLM providers, prompts and the planner loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ultron-core.workspace = true

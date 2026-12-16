@@ -1,0 +1,10 @@
+[package]
+name = "ultron-safety"
+description = "Risk rules, confirmations and the kill switch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ultron-core.workspace = true

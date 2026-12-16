@@ -1,0 +1,23 @@
+[package]
+name = "ultron-app"
+description = "Ultron desktop app: tray, hotkey, overlay and orchestration"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ultron"
+path = "src/main.rs"
+
+[dependencies]
+ultron-core.workspace = true
+ultron-stt.workspace = true
+ultron-ui.workspace = true
+ultron-input.workspace = true
+ultron-capture.workspace = true
+ultron-brain.workspace = true
+ultron-safety.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

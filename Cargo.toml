@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ultron-core",
+    "crates/ultron-stt",
+    "crates/ultron-ui",
+    "crates/ultron-input",
+    "crates/ultron-capture",
+    "crates/ultron-brain",
+    "crates/ultron-safety",
+    "crates/ultron-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[workspace.dependencies]
+ultron-core = { path = "crates/ultron-core" }
+ultron-stt = { path = "crates/ultron-stt" }
+ultron-ui = { path = "crates/ultron-ui" }
+ultron-input = { path = "crates/ultron-input" }
+ultron-capture = { path = "crates/ultron-capture" }
+ultron-brain = { path = "crates/ultron-brain" }
+ultron-safety = { path = "crates/ultron-safety" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
