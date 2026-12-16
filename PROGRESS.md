@@ -18,6 +18,13 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M1 Core: done
+- `ultron-core`: `Command` enum (open, click, double, type, press, scroll, wait, click_xy, say, done), `Plan`, tolerant `parse_plan` (code fences, prose around JSON, bare array, single command; truncated output is an error; steps after `done` dropped), field validation (element ids `e<n>`, wait <= 10 s, scroll 1..=20, non-empty text/keys).
+- `Config` from `ultron.toml` with defaults for every field, unknown keys rejected, value checks. `ParseError` / `ConfigError` via thiserror.
+- Check: build ok; `cargo test --workspace` 38 passed, 0 failed (32 in ultron-core); clippy `--all-targets -D warnings` clean.
+- Default model tags in config (`qwen3-vl:8b`, `gemma4:e4b`) are unverified against the Ollama library; change them in `ultron.toml`.
+- Next: M2 UI Automation read.
+
 ## 2026-12-15 M0 Workspace: done
 - Cargo workspace with 8 crates (core, stt, ui, input, capture, brain, safety, app); `ultron` binary links all of them.
 - Check: `cargo build --workspace` ok; `cargo test --workspace` 7 passed, 0 failed; `cargo clippy --workspace -- -D warnings` clean.

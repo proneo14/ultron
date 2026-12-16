@@ -92,7 +92,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
 - [x] **M0 Workspace.** Cargo workspace with all crates, `cargo build --workspace` and
       `cargo test --workspace` pass, `cargo clippy --workspace -- -D warnings` clean,
       `.gitignore` covers `target/` and `models/`.
-- [ ] **M1 Core.** Command grammar types plus parser with serde; tolerant parsing of
+- [x] **M1 Core.** Command grammar types plus parser with serde; tolerant parsing of
       model output (strip code fences, extract first JSON object, reject unknown
       commands). 20+ unit tests including malformed model output. Config loading
       from `ultron.toml` with defaults.
