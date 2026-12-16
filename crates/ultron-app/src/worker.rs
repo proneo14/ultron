@@ -183,16 +183,20 @@ fn execute(
         elevated: info.elevated,
     };
     let verdict = ultron_safety::check(cmd, &ctx);
+    // Never write what was meant for a password field, or blocked text, into the log.
+    let sensitive = target.as_ref().is_some_and(|t| t.password) || verdict.is_block();
+    let logged = redact(cmd, sensitive);
+    let cmd_for_log = &logged;
     match &verdict {
         Verdict::Block { reason } => {
-            log(opts, cmd, verdict.clone(), "blocked");
+            log(opts, cmd_for_log, verdict.clone(), "blocked");
             io.say(&format!("I won't do that: {reason}"));
             return StepOutcome::Refused(reason.clone());
         }
         Verdict::NeedsConfirmation { reason } => {
             let question = format!("{reason}. Go ahead with {}?", describe(cmd));
             if !io.confirm(&question) {
-                log(opts, cmd, verdict.clone(), "declined by user");
+                log(opts, cmd_for_log, verdict.clone(), "declined by user");
                 return StepOutcome::Refused(format!("the user declined: {reason}"));
             }
         }
@@ -201,7 +205,7 @@ fn execute(
 
     if let Command::Say { text } = cmd {
         io.say(text);
-        log(opts, cmd, verdict, "ok");
+        log(opts, cmd_for_log, verdict, "ok");
         return StepOutcome::Ok(String::new());
     }
     if matches!(cmd, Command::Done) {
@@ -210,14 +214,22 @@ fn execute(
     if opts.dry_run {
         let note = format!("dry run: would {}", describe(cmd));
         io.status(&note);
-        log(opts, cmd, verdict, "dry run");
+        log(opts, cmd_for_log, verdict, "dry run");
         return StepOutcome::Ok(note);
     }
     let result = desktop.act(cmd);
-    log(opts, cmd, verdict, &outcome_text(&result));
+    log(opts, cmd_for_log, verdict, &outcome_text(&result));
     match result {
         Ok(note) => StepOutcome::Ok(note),
         Err(e) => StepOutcome::Failed(e),
+    }
+}
+
+/// A copy of `cmd` with typed text replaced when it must not be logged.
+fn redact(cmd: &Command, sensitive: bool) -> Command {
+    match cmd {
+        Command::Type { target, .. } if sensitive => Command::Type { target: target.clone(), text: "[redacted]".into() },
+        other => other.clone(),
     }
 }
 

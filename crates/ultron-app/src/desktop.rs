@@ -37,14 +37,23 @@ pub trait Desktop {
 pub struct FakeDesktop {
     pub tree: ultron_ui::UiTree,
     pub info: WindowInfo,
-    pub done: Vec<String>,
+    /// Shared so tests can read it after the desktop moved into the worker.
+    pub done: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Ids whose actions fail.
     pub failing: Vec<String>,
 }
 
 impl FakeDesktop {
     pub fn new(tree: ultron_ui::UiTree, info: WindowInfo) -> Self {
-        Self { tree, info, done: Vec::new(), failing: Vec::new() }
+        Self { tree, info, done: Default::default(), failing: Vec::new() }
+    }
+}
+
+impl FakeDesktop {
+    fn record(&self, line: String) {
+        if let Ok(mut d) = self.done.lock() {
+            d.push(line);
+        }
     }
 }
 
@@ -67,21 +76,24 @@ impl Desktop for FakeDesktop {
     fn act(&mut self, cmd: &Command) -> Result<String, String> {
         if let Some(t) = cmd.target() {
             if self.failing.iter().any(|f| f == t) {
-                self.done.push(format!("FAILED {}", serde_json::to_string(cmd).unwrap_or_default()));
+                self.record(format!("FAILED {}", serde_json::to_string(cmd).unwrap_or_default()));
                 return Err(format!("{t} did not respond"));
             }
         }
-        self.done.push(serde_json::to_string(cmd).unwrap_or_default());
+        if let Command::Wait { ms } = cmd {
+            std::thread::sleep(std::time::Duration::from_millis(*ms));
+        }
+        self.record(serde_json::to_string(cmd).unwrap_or_default());
         Ok(String::new())
     }
 
     fn launch(&mut self, app: &str) -> Result<String, String> {
-        self.done.push(format!("launch {app}"));
+        self.record(format!("launch {app}"));
         Ok(format!("launched {app}"))
     }
 
     fn focus_app(&mut self, app: &str) -> Result<String, String> {
-        self.done.push(format!("focus {app}"));
+        self.record(format!("focus {app}"));
         Ok(format!("focused {app}"))
     }
 }

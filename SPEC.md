@@ -137,7 +137,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
       push-to-talk, double-Esc kill switch, user-input detection pauses a run, small
       always-on-top overlay showing status and transcript. Builds; `--dry-run` mode
       prints planned commands instead of executing them.
-- [ ] **M12 End to end (dry-run).** `ultron-app --dry-run --text "open notepad and type
+- [x] **M12 End to end (dry-run).** `ultron-app --dry-run --text "open notepad and type
       hello"` runs the whole pipeline (instant commands or planner, safety, executor in
       dry-run mode) and prints the plan. Integration test using the mock LLM.
 - [ ] **M13 End to end (live, manual).** _(assigned: branch `agent/m13-m14-docs`)_ Documented manual test script in

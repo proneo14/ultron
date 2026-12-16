@@ -18,6 +18,14 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M12 End to end (dry-run): done
+- `crates/ultron-app/tests/e2e.rs` (11 tests): real `Pipeline` + `Planner` + `Worker` + safety gate + action log, with `ScriptedProvider` and `FakeDesktop` (Notepad-like tree with a Delete button and a password field). Covers: plan in code fences executes and finishes; dry run executes nothing; risky click asks and respects No / runs after Yes; password typing blocked even with Yes; unknown element id retried; failed step triggers a replan; instant commands skip the model ("Hey Ultron, could you open Spotify?", "volume up"); kill switch mid-run stops the next click; step limit; empty request.
+- `crates/ultron-app/tests/cli.rs` (4 tests): the `ultron` binary with `--dry-run --text` for "volume up 10" (5 described presses, nothing pressed) and "open notepad" (not launched), `--help`, unknown flag.
+- **Bug found and fixed:** a blocked attempt to type into a password field wrote the typed text into actions.jsonl (the redactor only catches text that looks like a secret). The worker now logs `[redacted]` for any typing into password fields or blocked typing.
+- `FakeDesktop::done` is now shared (`Arc<Mutex<..>>`) so tests can read it after the worker owns the desktop.
+- Check: build ok; `cargo test --workspace` 299 passed, 0 failed, 8 ignored; clippy clean.
+- Waiting on: docs agent (`agent/m13-m14-docs`).
+
 ## 2026-12-15 M8 STT + M9 Mic/VAD: done (merged from agent/m8-m9-stt, 8798197 + fe650f6); speech wired into the tray app
 - Engine: official `sherpa-onnx` crate 2.0.4, statically linked; its build script downloads the prebuilt static lib from k2-fsa GitHub releases (first build ~6 min, per build profile). No CMake.
 - Model: NVIDIA Parakeet TDT 0.6B v3 int8 on CPU (488 MB, SHA-256 pinned). `crates/ultron-stt/scripts/fetch-models.ps1` downloads only from k2-fsa releases into `models/` (gitignored). The agent's downloaded copy was copied into this checkout's `models/`.
