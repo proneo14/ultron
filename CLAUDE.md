@@ -4,7 +4,10 @@ Read SPEC.md (what to build, milestones) and PROGRESS.md (what's done, blockers)
 before doing anything.
 
 ## Each iteration
-1. Take the first unchecked milestone in SPEC.md that isn't blocked.
+1. Take the first unchecked milestone in SPEC.md that isn't blocked and isn't
+   marked _(assigned: branch ...)_. Assigned milestones are being built by parallel
+   agents on their own branches; the main session merges them into `main`.
+   If nothing is free, merge finished agent branches or wait.
 2. Build it, with tests. Keep the change to that milestone.
 3. Run `cargo build --workspace`, `cargo test --workspace`, and
    `cargo clippy --workspace -- -D warnings`. All three must pass.
