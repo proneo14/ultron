@@ -18,6 +18,18 @@ Newest entry first. Each loop iteration adds one entry:
 
 ## Log
 
+## 2026-12-15 M11 App shell: done (speech hook-up pending M8/M9)
+- `ultron-app` is now a lib + `ultron` binary.
+  - `pipeline::Pipeline::handle(text)`: instant command (via `parse_instant` -> launch / focus app / gated key presses) or `Planner::run`; kill switch bridged to the planner's cancel flag.
+  - `worker::Worker`: one desktop thread (UI Automation is apartment-bound). Every command: safety gate (target = id or focused element, window title, exe name, elevation) -> confirmation via `UserIo` -> act or, in dry run, describe -> JSONL action log.
+  - `desktop::Desktop` trait + `FakeDesktop` for tests; `win_desktop::WinDesktop` reads the foreground window (screenshot attached when the tree has < 8 nodes), clicks via UIA patterns with a real-click fallback, types by focusing then `type_text`, scrolls via the Scroll pattern or the wheel, `click_xy` through the screenshot mapping, switches apps by matching window title/exe.
+  - `gui`: tray icon (Quit), bottom-centre status overlay (click-through, never takes focus), low-level hooks: hold Ctrl+Space = push-to-talk (swallowed), Esc Esc = stop, any click/key from the user while a run is active stops it (Ultron's own input is skipped by its `INPUT_TAG`), confirmations in a topmost Yes/No box (default No) that doesn't count as user interruption.
+  - `ears::Ears` trait, `NoEars` placeholder until the speech crate is merged.
+- CLI: `ultron --text "..." [--dry-run] [--yes|--no] [--delay N] [--config ultron.toml]`; plain `ultron` starts the tray app.
+- Check: build ok; `cargo test --workspace` 253 passed, 0 failed, 7 ignored; clippy clean. `ultron --dry-run --text "volume up 10"` printed 5 gated volumeup presses; tray app started in dry run and ran 6 s without error (killed by timeout, so its tray icon may linger until hovered). Confirmed Ollama has `gemma4:12b` loaded-able at 127.0.0.1:11434.
+- Not verified live: a planner run against a real window (my attempt was blocked because its cleanup would have closed every Notepad), real SendInput, the hooks with real typing. These go in docs/manual-tests.md (M13).
+- Next: M12 end-to-end dry-run test with a mock LLM; wire speech when `agent/m8-m9-stt` lands.
+
 ## 2026-12-15 M4 Input, M6 Brain, M7 Instant commands, M10 Capture: done (merged from agent branches)
 - **M4** (`agent/m4-input`, a870719): `press` (chords and sequences, scan codes), `type_text` (unicode, surrogates, newlines), mouse move/click/double/drag/scroll, `make_dpi_aware`, `focus_window` (AttachThreadInput + verification), `find_app`/`launch_app` (Start menu .lnk, PATH .exe/.com only, Get-StartApps/shell:AppsFolder, App Paths). All injected input tagged `INPUT_TAG` ("ULTR") in dwExtraInfo so the app can tell its own input from the user's. Pure modules keys/coords/mouse/apps unit-tested (54). SendInput/focus/launch never run live yet.
 - **M6+M7** (`agent/m6-m7-brain`, f2306d5 + 983da0a): `LlmProvider` trait, `OllamaProvider` (/api/chat, JSON mode, images, keep_alive -1 sent as number, clear errors for not running / model missing / timeout), `ScriptedProvider` fake, prompt builder (grammar, untrusted-screen-text rule, tree in `<ui_tree>`, last 10 history steps), `Planner` with parse-error retries, id validation against the tree, cancellation, `Executor` trait and `run` loop (step limit, 3 consecutive failures, any safety refusal ends the run). `parse_instant` for open/close/switch/minimize/maximize/volume/media/kill with ~75 transcript cases. 11 wiremock tests.

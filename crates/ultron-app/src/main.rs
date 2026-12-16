@@ -71,6 +71,19 @@ pub fn build_pipeline(cfg: &Config, dry_run: bool, io: Arc<dyn UserIo>, kill: Ki
     Ok(Pipeline { worker, planner, io, kill, max_steps: cfg.limits.max_steps })
 }
 
+#[cfg(windows)]
+fn run_gui(cfg: &Config, dry_run: bool) -> anyhow::Result<()> {
+    let kill = KillSwitch::new();
+    let io: Arc<dyn UserIo> = Arc::new(ultron_app::gui::GuiIo);
+    let pipeline = build_pipeline(cfg, dry_run, io, kill.clone())?;
+    ultron_app::gui::run(pipeline, Box::new(ultron_app::ears::NoEars), kill, dry_run || cfg.safety.dry_run)
+}
+
+#[cfg(not(windows))]
+fn run_gui(_cfg: &Config, _dry_run: bool) -> anyhow::Result<()> {
+    bail!("the tray app only runs on Windows; use --text")
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -83,7 +96,7 @@ fn main() -> anyhow::Result<()> {
     let cfg = Config::load(&args.config).with_context(|| format!("loading {}", args.config.display()))?;
 
     let Some(text) = args.text else {
-        bail!("the tray app isn't built yet; use --text \"...\" for now");
+        return run_gui(&cfg, args.dry_run);
     };
     if args.delay > 0 {
         eprintln!("switch to the target window; starting in {} s...", args.delay);

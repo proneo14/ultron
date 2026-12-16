@@ -1,0 +1,383 @@
+//! The Windows front end: tray icon, low-level keyboard/mouse hook
+//! (push-to-talk, Esc-Esc, pause on user input), status overlay and
+//! confirmation dialogs. Everything here runs on the main thread's message
+//! loop except [`GuiIo`], which posts to it.
+
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::mpsc;
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect, SetBkMode, SetTextColor,
+    DT_CENTER, DT_END_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT, TRANSPARENT,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use ultron_safety::KillSwitch;
+
+use crate::ears::Ears;
+use crate::hotkeys::{HookAction, HotkeyState, InputEvent};
+use crate::pipeline::Pipeline;
+use crate::ui::UserIo;
+
+const WM_APP_STATUS: u32 = WM_APP + 1;
+const WM_APP_TRAY: u32 = WM_APP + 2;
+const TIMER_HIDE: usize = 1;
+const MENU_QUIT: usize = 100;
+const OVERLAY_W: i32 = 560;
+const OVERLAY_H: i32 = 52;
+
+/// Push-to-talk events from the hook to the runner thread.
+enum Ptt {
+    Start,
+    Stop,
+}
+
+struct Shared {
+    overlay: AtomicIsize,
+    status: Mutex<String>,
+    hotkeys: Mutex<HotkeyState>,
+    /// A request is being carried out (user input stops it).
+    running: AtomicBool,
+    /// A confirmation dialog is open (user input must not stop the run).
+    asking: AtomicBool,
+    kill: KillSwitch,
+    ptt: Mutex<mpsc::Sender<Ptt>>,
+    started: Instant,
+    title: String,
+}
+
+static SHARED: OnceLock<Shared> = OnceLock::new();
+
+fn shared() -> Option<&'static Shared> {
+    SHARED.get()
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Show `text` in the overlay (any thread).
+fn set_status(text: &str) {
+    let Some(s) = shared() else { return };
+    if let Ok(mut st) = s.status.lock() {
+        *st = text.to_owned();
+    }
+    let hwnd = HWND(s.overlay.load(Ordering::SeqCst) as *mut _);
+    if !hwnd.is_invalid() {
+        // SAFETY: posting to a window owned by the GUI thread; failure is harmless.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_STATUS, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// [`UserIo`] for the tray app: overlay for status, message box for confirmations.
+pub struct GuiIo;
+
+impl UserIo for GuiIo {
+    fn status(&self, text: &str) {
+        set_status(text);
+    }
+
+    fn say(&self, text: &str) {
+        set_status(text);
+    }
+
+    fn confirm(&self, question: &str) -> bool {
+        let Some(s) = shared() else { return false };
+        s.asking.store(true, Ordering::SeqCst);
+        set_status("Waiting for your OK…");
+        let text = wide(question);
+        // SAFETY: both strings are NUL-terminated and outlive the call.
+        let answer = unsafe {
+            MessageBoxW(
+                None,
+                PCWSTR(text.as_ptr()),
+                w!("Ultron: confirm"),
+                MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2,
+            )
+        };
+        s.asking.store(false, Ordering::SeqCst);
+        answer == IDYES
+    }
+}
+
+/// Run the tray app until Quit. `pipeline` must have been built with a [`GuiIo`]
+/// and the same `kill` switch.
+pub fn run(pipeline: Pipeline, mut ears: Box<dyn Ears>, kill: KillSwitch, dry_run: bool) -> anyhow::Result<()> {
+    let (tx, rx) = mpsc::channel::<Ptt>();
+    let title = if dry_run { "Ultron (dry run)" } else { "Ultron" }.to_owned();
+    SHARED
+        .set(Shared {
+            overlay: AtomicIsize::new(0),
+            status: Mutex::new(String::new()),
+            hotkeys: Mutex::new(HotkeyState::new(500)),
+            running: AtomicBool::new(false),
+            asking: AtomicBool::new(false),
+            kill,
+            ptt: Mutex::new(tx),
+            started: Instant::now(),
+            title: title.clone(),
+        })
+        .map_err(|_| anyhow::anyhow!("gui already running"))?;
+
+    // Runner: recording, transcription and requests, off the message loop.
+    std::thread::Builder::new().name("ultron-runner".into()).spawn(move || {
+        let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => {
+                set_status(&format!("can't start: {e}"));
+                return;
+            }
+        };
+        for ev in rx {
+            match ev {
+                Ptt::Start => match ears.start() {
+                    Ok(()) => set_status("Listening…"),
+                    Err(e) => set_status(&e),
+                },
+                Ptt::Stop => {
+                    let text = match ears.stop() {
+                        Ok(t) if !t.trim().is_empty() => t,
+                        Ok(_) => {
+                            set_status("I didn't catch that");
+                            continue;
+                        }
+                        Err(e) => {
+                            set_status(&e);
+                            continue;
+                        }
+                    };
+                    set_status(&format!("“{}”", text.trim()));
+                    if let Some(s) = shared() {
+                        s.running.store(true, Ordering::SeqCst);
+                    }
+                    let outcome = rt.block_on(pipeline.handle(&text));
+                    if let Some(s) = shared() {
+                        s.running.store(false, Ordering::SeqCst);
+                    }
+                    set_status(&outcome.summary());
+                }
+            }
+        }
+    })?;
+
+    // SAFETY: plain Win32 setup on this thread; every handle is used only here.
+    unsafe {
+        let hinstance = GetModuleHandleW(None)?;
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinstance.into(),
+            lpszClassName: w!("UltronOverlay"),
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            anyhow::bail!("RegisterClassW failed");
+        }
+        let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
+            w!("UltronOverlay"),
+            w!("Ultron"),
+            WS_POPUP,
+            (sw - OVERLAY_W) / 2,
+            sh - OVERLAY_H - 90,
+            OVERLAY_W,
+            OVERLAY_H,
+            None,
+            None,
+            Some(hinstance.into()),
+            None,
+        )?;
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), 225, LWA_ALPHA)?;
+        if let Some(s) = shared() {
+            s.overlay.store(hwnd.0 as isize, Ordering::SeqCst);
+        }
+
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hwnd,
+            uID: 1,
+            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+            uCallbackMessage: WM_APP_TRAY,
+            hIcon: LoadIconW(None, IDI_APPLICATION)?,
+            ..Default::default()
+        };
+        let tip = wide(&format!("{title}: hold Ctrl+Space and speak"));
+        for (dst, src) in nid.szTip.iter_mut().zip(tip.iter().take(127)) {
+            *dst = *src;
+        }
+        if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
+            tracing::warn!("tray icon could not be added");
+        }
+
+        let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), Some(hinstance.into()), 0)?;
+        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), Some(hinstance.into()), 0)?;
+        set_status(&format!("{title} is ready: hold Ctrl+Space and speak, Esc Esc to stop"));
+
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        let _ = UnhookWindowsHookEx(kb);
+        let _ = UnhookWindowsHookEx(mouse);
+        let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    shared().map(|s| s.started.elapsed().as_millis() as u64).unwrap_or(0)
+}
+
+/// Feed one user event to the hotkey state and act on the result. Returns true to swallow it.
+fn handle_event(ev: InputEvent) -> bool {
+    let Some(s) = shared() else { return false };
+    let running = s.running.load(Ordering::SeqCst) && !s.asking.load(Ordering::SeqCst);
+    let action = match s.hotkeys.lock() {
+        Ok(mut h) => h.on_event(ev, now_ms(), running),
+        Err(_) => return false,
+    };
+    let send = |p: Ptt| {
+        if let Ok(tx) = s.ptt.lock() {
+            let _ = tx.send(p);
+        }
+    };
+    match action {
+        HookAction::Pass => false,
+        HookAction::Swallow => true,
+        HookAction::StartTalking => {
+            send(Ptt::Start);
+            true
+        }
+        HookAction::StopTalking => {
+            send(Ptt::Stop);
+            true
+        }
+        HookAction::Kill => {
+            if !s.kill.is_triggered() && (running || matches!(ev, InputEvent::KeyDown(_))) {
+                s.kill.trigger();
+                set_status("Stopped");
+            }
+            false
+        }
+    }
+}
+
+unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
+        let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        if k.dwExtraInfo != ultron_input::INPUT_TAG {
+            let ev = match wparam.0 as u32 {
+                WM_KEYDOWN | WM_SYSKEYDOWN => Some(InputEvent::KeyDown(k.vkCode)),
+                WM_KEYUP | WM_SYSKEYUP => Some(InputEvent::KeyUp(k.vkCode)),
+                _ => None,
+            };
+            if let Some(ev) = ev {
+                if handle_event(ev) {
+                    return LRESULT(1);
+                }
+            }
+        }
+    }
+    // SAFETY: passing the event on unchanged, as the hook contract requires.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: for WH_MOUSE_LL with HC_ACTION, lparam points to an MSLLHOOKSTRUCT.
+        let m = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+        let is_click = matches!(
+            wparam.0 as u32,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL
+        );
+        if is_click && m.dwExtraInfo != ultron_input::INPUT_TAG {
+            handle_event(InputEvent::Mouse);
+        }
+    }
+    // SAFETY: passing the event on unchanged.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: every call below is a Win32 call on this window, on its own thread.
+    unsafe {
+        match msg {
+            WM_APP_STATUS => {
+                let _ = InvalidateRect(Some(hwnd), None, true);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let busy = shared().is_some_and(|s| {
+                    s.running.load(Ordering::SeqCst) || s.hotkeys.lock().map(|h| h.is_talking()).unwrap_or(false)
+                });
+                let _ = KillTimer(Some(hwnd), TIMER_HIDE);
+                if !busy {
+                    SetTimer(Some(hwnd), TIMER_HIDE, 5000, None);
+                }
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == TIMER_HIDE => {
+                let _ = KillTimer(Some(hwnd), TIMER_HIDE);
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                LRESULT(0)
+            }
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let mut rect = RECT::default();
+                let _ = GetClientRect(hwnd, &mut rect);
+                let brush = CreateSolidBrush(COLORREF(0x0020_2020));
+                FillRect(hdc, &rect, brush);
+                let _ = DeleteObject(brush.into());
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, COLORREF(0x00F0_F0F0));
+                let text = shared().and_then(|s| s.status.lock().ok().map(|t| t.clone())).unwrap_or_default();
+                let mut buf: Vec<u16> = text.encode_utf16().collect();
+                rect.left += 16;
+                rect.right -= 16;
+                DrawTextW(hdc, &mut buf, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_APP_TRAY => {
+                let event = (lparam.0 & 0xFFFF) as u32;
+                if event == WM_RBUTTONUP || event == WM_CONTEXTMENU || event == WM_LBUTTONUP {
+                    show_menu(hwnd);
+                }
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+}
+
+/// Tray menu: title (disabled) and Quit.
+unsafe fn show_menu(hwnd: HWND) {
+    // SAFETY: menu handles are created, used and destroyed here on the GUI thread.
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let title = wide(shared().map(|s| s.title.as_str()).unwrap_or("Ultron"));
+        let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(title.as_ptr()));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit"));
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, None, hwnd, None);
+        let _ = DestroyMenu(menu);
+        if cmd.0 as usize == MENU_QUIT {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}

@@ -6,6 +6,10 @@
 //! - `win_desktop`: the real desktop (Windows only).
 
 pub mod desktop;
+pub mod ears;
+#[cfg(windows)]
+pub mod gui;
+pub mod hotkeys;
 pub mod instant;
 pub mod pipeline;
 pub mod ui;

@@ -133,7 +133,7 @@ or a live Ollama are `#[ignore]` and run only by hand or with
 - [x] **M10 Capture.** _(merged from `agent/m10-capture`)_ Screen capture of the primary monitor or one window, downscale to
       at most 1280 px wide, PNG/JPEG encode, frame-diff change detection. Unit tests on
       downscale and diff with synthetic images; live capture test ignored.
-- [ ] **M11 App shell.** `ultron-app`: tray icon (start/stop, quit), global hotkey
+- [x] **M11 App shell.** `ultron-app`: tray icon (start/stop, quit), global hotkey
       push-to-talk, double-Esc kill switch, user-input detection pauses a run, small
       always-on-top overlay showing status and transcript. Builds; `--dry-run` mode
       prints planned commands instead of executing them.
