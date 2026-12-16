@@ -26,7 +26,7 @@ Newest entry first. Each loop iteration adds one entry:
   - `gui`: tray icon (Quit), bottom-centre status overlay (click-through, never takes focus), low-level hooks: hold Ctrl+Space = push-to-talk (swallowed), Esc Esc = stop, any click/key from the user while a run is active stops it (Ultron's own input is skipped by its `INPUT_TAG`), confirmations in a topmost Yes/No box (default No) that doesn't count as user interruption.
   - `ears::Ears` trait, `NoEars` placeholder until the speech crate is merged.
 - CLI: `ultron --text "..." [--dry-run] [--yes|--no] [--delay N] [--config ultron.toml]`; plain `ultron` starts the tray app.
-- Check: build ok; `cargo test --workspace` 253 passed, 0 failed, 7 ignored; clippy clean. `ultron --dry-run --text "volume up 10"` printed 5 gated volumeup presses; tray app started in dry run and ran 6 s without error (killed by timeout, so its tray icon may linger until hovered). Confirmed Ollama has `gemma4:12b` loaded-able at 127.0.0.1:11434.
+- Check: build ok; `cargo test --workspace` 246 passed, 0 failed, 7 ignored; clippy clean. `ultron --dry-run --text "volume up 10"` printed 5 gated volumeup presses; tray app started in dry run and ran 6 s without error (killed by timeout, so its tray icon may linger until hovered). Confirmed Ollama has `gemma4:12b` loaded-able at 127.0.0.1:11434.
 - Not verified live: a planner run against a real window (my attempt was blocked because its cleanup would have closed every Notepad), real SendInput, the hooks with real typing. These go in docs/manual-tests.md (M13).
 - Next: M12 end-to-end dry-run test with a mock LLM; wire speech when `agent/m8-m9-stt` lands.
 
